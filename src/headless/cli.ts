@@ -7,7 +7,7 @@ import { capture, worldDigest } from '../sim/frame';
 import { checkTick, type Violation } from '../sim/invariants';
 import { explainEntity, toText } from '../sim/observe';
 import { MAX_TICKS, applyOrders, makeRecipe, parseRecipe, type Recipe } from '../sim/recipe';
-import { Recorder, checkQuery } from '../sim/recorder';
+import { Recorder, checkQuery, type Recorded } from '../sim/recorder';
 import { Tally } from '../sim/summary';
 import { HORIZON, runTrialNow, type Change, type Comparison } from '../sim/trial';
 import { createWorld, step } from '../sim/world';
@@ -43,6 +43,7 @@ JSON goes to stdout and nothing else does. Notes and errors go to stderr. Exit c
 `;
 
 const MAX_VIOLATIONS = 100;
+const ROUNDING = 'State digests differ. Browser engines round some arithmetic differently, so a digest only matches within one engine; compare the behavior instead.';
 const note = (text: string): void => void process.stderr.write(`${text}\n`);
 
 export function main(argv: string[]): number {
@@ -86,8 +87,11 @@ function run(argv: string[]): number {
       return comparison.reproduced === false ? 2 : 0;
     }
     const differs = disagreements(source.claimed, comparison);
-    print({ ...comparison, verified: { matches: !differs.length, differs, recordedBy: source.claimed.build } });
-    return differs.length ? 2 : 0;
+    // An export from an iPad is replayed here by another engine. The last bits may differ while every event agrees.
+    const behavior = differs.filter((d) => !d.endsWith('.digest'));
+    if (differs.length && !behavior.length) note(`probe: ${ROUNDING}`);
+    print({ ...comparison, verified: { matches: !behavior.length, exact: !differs.length, differs, recordedBy: source.claimed.build } });
+    return behavior.length ? 2 : 0;
   }
 
   const stop = end ?? (recipe.tick || MAX_TICKS);
@@ -129,6 +133,9 @@ function run(argv: string[]): number {
     else if (x.tick > world.tick || x.tick < 1) note(`probe: tick ${x.tick} was not reached; the run covers 1 to ${world.tick}.`);
   }
 
+  if (reproduced === false) note(`probe: ${ROUNDING}`);
+  const recording = source.events && compareEvents(source.events.filter((e) => e.tick <= world.tick), recorder.matching({}));
+
   const query = o.events || o.entity || o.shots ? checkQuery({
     types: !o.events || o.events === 'all' ? undefined : o.events.split(','),
     entityIds: o.entity?.split(',').map((x) => whole(x, 'entity')), shots: o.shots?.split(','),
@@ -139,14 +146,14 @@ function run(argv: string[]): number {
     format: 'courtyard-probe', version: 1, build, simulation: SIM_VERSION, config: CONFIG_HASH, tickRate: TICK_RATE,
     source: source.kind,
     run: { encounter: recipe.encounter, seed: recipe.seed, assault: recipe.assault, rho: recipe.rho, layout: recipe.layout, orders: recipe.orders, recordedTick: recipe.tick, recordedBy: recipe.build },
-    warning, reproduced, digest: worldDigest(world),
+    warning, reproduced, ...(recording ? { recording } : {}), digest: worldDigest(world),
     stopped: { tick: world.tick, because: world.outcome !== 'running' ? 'outcome' : end === null ? 'recorded-tick' : 'tick-limit' },
     summary: tally.summary(world),
     ...(explanations.length ? { explanations } : {}),
     ...(query ? { events: recorder.query(query) } : {}),
     ...(o.invariants ? { invariants: { ticks: world.tick, violations: violated, listed: violations, truncated: violated > violations.length } } : {}),
   });
-  return violated ? 2 : 0;
+  return violated || recording?.agrees === false ? 2 : 0;
 }
 
 interface Source {
@@ -155,6 +162,19 @@ interface Source {
   warning: string | null;
   /** When the source is a comparison, everything it says happened. */
   claimed: Comparison | null;
+  /** When the source is a diagnostic bundle, the events it saw. */
+  events: Recorded[] | null;
+}
+
+/** Who did what to whom, and when: everything about an event except its coordinates and amounts. */
+const FACTS = ['seq', 'tick', 'type', 'shot', 'unit', 'source', 'enemy', 'target', 'from', 'to', 'pass', 'reason', 'blocker', 'part', 'action', 'outcome'];
+
+/** Did the replay go the way the bundle says it went, whatever the last bits of its arithmetic did? */
+function compareEvents(told: Recorded[], replayed: Recorded[]): { events: number; agrees: boolean; firstDifference: object | null } {
+  const facts = (e: Recorded | undefined): string => JSON.stringify(e, FACTS);
+  const bySeq = new Map(replayed.map((e) => [e.seq, e]));
+  const wrong = told.find((e) => facts(e) !== facts(bySeq.get(e.seq)));
+  return { events: told.length, agrees: !wrong, firstDifference: wrong ? { recorded: wrong, replayed: bySeq.get(wrong.seq) ?? null } : null };
 }
 
 function open(name: string, o: { encounter?: string; seed?: string; assault?: string; rho?: string }): Source {
@@ -165,7 +185,7 @@ function open(name: string, o: { encounter?: string; seed?: string; assault?: st
     const rho = Number(o.rho ?? 0);
     if (!(rho >= 0 && rho <= 1)) throw new Error('--rho runs from 0 to 1.');
     const run: RunConfig = { encounter, seed: whole(o.seed ?? '1', 'seed'), assault: whole(o.assault ?? '0', 'assault'), rho };
-    return { kind: { from: 'preset', name, format: 'preset' }, recipe: makeRecipe(run, preset.layout, null, buildId()), warning: null, claimed: null };
+    return { kind: { from: 'preset', name, format: 'preset' }, recipe: makeRecipe(run, preset.layout, null, buildId()), warning: null, claimed: null, events: null };
   }
   if (o.encounter || o.seed || o.assault || o.rho) throw new Error('--encounter, --seed, --assault and --rho apply to presets; a file already fixes them.');
   let body: string;
@@ -175,8 +195,12 @@ function open(name: string, o: { encounter?: string; seed?: string; assault?: st
     throw new Error(`"${name}" is neither a preset nor a readable file.`);
   }
   const parsed = parseRecipe(body);
-  const raw = JSON.parse(body) as { format: string };
-  return { kind: { from: 'file', name, format: raw.format }, ...parsed, claimed: raw.format === 'courtyard-comparison' ? (raw as Comparison) : null };
+  const raw = JSON.parse(body) as { format: string; events?: { items?: unknown } };
+  const items = raw.format === 'courtyard-diagnostic' ? raw.events?.items : null;
+  return {
+    kind: { from: 'file', name, format: raw.format }, ...parsed,
+    claimed: raw.format === 'courtyard-comparison' ? (raw as unknown as Comparison) : null, events: Array.isArray(items) ? (items as Recorded[]) : null,
+  };
 }
 
 function changeOf(c: Comparison): Change {

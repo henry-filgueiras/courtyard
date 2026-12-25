@@ -80,7 +80,11 @@ npm run -s probe -- --help
 
 JSON goes to stdout and nothing else does; notes go to stderr. `-s` silences npm's own banner (or run `node bin/probe.mjs` directly). Exit codes: 0 fine, 1 bad input, 2 a check failed.
 
-`reproduced` says whether the run matched the digest in its recipe: `true`, `false`, or `null` if there was none to match. In `summary.guns[]`:
+`reproduced` says whether the run matched the digest in its recipe: `true`, `false`, or `null` if there was none to match.
+
+**Exports from another browser.** Engines round some arithmetic differently, so a recipe saved on an iPad and replayed in Node usually has `reproduced: false` although the battle is the same. For a diagnostic bundle, `recording.agrees` settles it: it compares every listed event with the replay (who, what, when) and `firstDifference` shows where they part, if they do. For a comparison file, `verified.matches` is about behavior and `verified.exact` also asks for equal digests. Only a difference in behavior sets exit code 2.
+
+In `summary.guns[]`:
 
 - `waiting.byGate` counts ticks each condition was false. These overlap.
 - `waiting.together` counts ticks by the exact set of false conditions, such as `charged+path`. These do not. `none` means it fired.

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { PRESETS, buildSetup } from '../src/scenarios';
 import { makeRecipe } from '../src/sim/recipe';
+import { Recorder } from '../src/sim/recorder';
 import { createWorld, step } from '../src/sim/world';
 
 const probe = (args: string[], input = ''): { status: number | null; out: string; err: string } => {
@@ -33,9 +34,34 @@ describe('the headless runner', () => {
     expect(JSON.parse(probe(['-', '--explain', '4@1100'], bundle).out).explanations[0].decision.status).toBe('recorded');
   });
 
+  it('replays a bundle and compares what happened, not only the digest', () => {
+    const recorder = new Recorder();
+    const w = createWorld(buildSetup(run, PRESETS[0]!.layout));
+    while (w.tick < 1500) {
+      step(w);
+      recorder.observe(w);
+    }
+    const recipe = { ...makeRecipe(run, PRESETS[0]!.layout, w, 'test'), digest: '0123456789ab' };
+    const items = structuredClone(recorder.matching({}).slice(-300));
+    const bundle = (): string => JSON.stringify({ format: 'courtyard-diagnostic', recipe, events: { items } });
+    const same = probe(['-'], bundle());
+    expect(same.status).toBe(0);
+    expect(JSON.parse(same.out)).toMatchObject({ reproduced: false, recording: { events: items.length, agrees: true, firstDifference: null } });
+    items[40]!.tick++;
+    const other = probe(['-'], bundle());
+    expect(other.status).toBe(2);
+    expect(JSON.parse(other.out).recording).toMatchObject({ agrees: false, firstDifference: { recorded: { seq: items[40]!.seq } } });
+  });
+
   it('replays a comparison and notices a claim that is not true', () => {
     const { out } = probe(['sameside', '--move', '3:21,4']);
-    expect(JSON.parse(probe(['-'], out).out).verified).toMatchObject({ matches: true, differs: [] });
+    expect(JSON.parse(probe(['-'], out).out).verified).toMatchObject({ matches: true, exact: true, differs: [] });
+    // As when an iPad's export is replayed in Node: other last bits, same battle.
+    const elsewhere = JSON.parse(out);
+    elsewhere.original.recipe.digest = elsewhere.ghost.recipe.digest = '0123456789ab';
+    const rounded = probe(['-'], JSON.stringify(elsewhere));
+    expect(rounded).toMatchObject({ status: 0, err: expect.stringContaining('round some arithmetic differently') });
+    expect(JSON.parse(rounded.out).verified).toMatchObject({ matches: true, exact: false });
     const lie = JSON.parse(out);
     lie.ghost.summary.leaks = 0;
     const caught = probe(['-'], JSON.stringify(lie));

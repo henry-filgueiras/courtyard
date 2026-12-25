@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { drag, expect, press, tapCell, test } from './helpers';
+import { drag, expect, loadRun, press, tapCell, test } from './helpers';
 
 /* The page's answers are plain JSON; tests read them the way another program would. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,7 +26,7 @@ test('the interface is absent unless asked for', async ({ page }) => {
 
 test('it answers questions about the present and the past, and keeps them apart', async ({ page }) => {
   await ready(page);
-  expect(await ask(page, 'about()')).toMatchObject({ ok: true, api: 1, simulation: 2, tickRate: 120, detail: 'every machine', clock: { mode: 'plan', liveTick: 0 } });
+  expect(await ask(page, 'about()')).toMatchObject({ ok: true, api: 1, simulation: 3, tickRate: 120, detail: 'every machine', clock: { mode: 'plan', liveTick: 0 } });
   await toFirstShot(page);
   const shot = (await ask(page, "events({ types: ['shot'], entityIds: [3, 4] })")).events[0];
   const live = await ask(page, 'snapshot()');
@@ -111,4 +111,53 @@ test('the diagnostic bundle downloads, stays selectable, and can be loaded back'
   await page.locator('#recipe').fill(body);
   await press(page, 'load-text');
   await expect(page.locator('.panel-body .readout').first()).toContainText('Reproduced exactly');
+});
+
+test('each hand is on the line of the Lance it speaks for, while its neighbor fires', async ({ page }) => {
+  await page.goto('./?preset=sameside&encounter=challenge&seed=1&debug=1');
+  await page.waitForFunction(() => window.courtyardDebug?.ready);
+  const parts = (kind: string): ReturnType<Page['locator']> => page.locator(`${kind}[data-unit]:visible`);
+  const ends = async (selector: string): Promise<number[]> => (await page.locator(`${selector}:visible`).first().getAttribute('d'))!.match(/-?[\d.]+/g)!.map(Number);
+
+  // Lance 4 fires past the plate that still stops Lance 3.
+  await loadRun(page, 2498);
+  expect((await ask(page, 'explain(4)')).explanation).toMatchObject({ kind: 'lance', fired: true });
+  expect((await ask(page, 'explain(3)')).explanation).toMatchObject({ fired: false, gates: { charged: true, path: false } });
+  for (const kind of ['.palm', '.hold-line', '.hold-stop']) {
+    await expect(parts(kind)).toHaveCount(1);
+    await expect(parts(kind)).toHaveAttribute('data-unit', '3');
+  }
+  const [x, y] = (await parts('.palm').getAttribute('transform'))!.match(/-?[\d.]+/g)!.map(Number) as [number, number];
+  const off = ([x0, y0, x1, y1]: number[]): number => Math.abs((x1! - x0!) * (y0! - y) - (x0! - x) * (y1! - y0!)) / Math.hypot(x1! - x0!, y1! - y0!);
+  expect(off(await ends('.hold-line'))).toBeLessThan(0.1);
+  expect(off(await ends('.beam-core'))).toBeGreaterThan(16);
+
+  // Earlier both were held: two hands, on two lines.
+  await loadRun(page, 2000);
+  await expect(parts('.palm')).toHaveCount(2);
+  await expect(parts('.hold-line')).toHaveCount(2);
+});
+
+test('the timeline of a selected Lance leads to the tick it fired', async ({ page }) => {
+  await ready(page);
+  await toFirstShot(page);
+  const [shot] = (await ask(page, "events({ types: ['shot'], entityIds: [3, 4] })")).events;
+  const [c, r] = shot.source === 3 ? [19, 3] : [17, 6];
+  await press(page, 'panel-inspect');
+  await expect(page.locator('.timeline')).toBeHidden(); // nothing is selected
+  await tapCell(page, 8, 8);
+  await expect(page.locator('.timeline')).toBeHidden(); // a Rattler
+  await tapCell(page, c!, r!);
+  await expect(page.locator('.timeline')).toBeVisible();
+  await expect(page.locator('.lanes-plot')).toHaveAttribute('aria-label', /1 shot, charged \d+%, clear \d+%, behind armor \d+%/);
+  await drag(page, '#scrub', shot.tick);
+  await expect(page.locator('.timeline .reading')).toContainText(': fires');
+  await press(page, 'tick-back');
+  await expect(page.locator('.timeline .reading')).not.toContainText('fires');
+  // A tap on the plot goes there: its left end is the oldest moment still in memory.
+  const plot = page.locator('.lanes-plot');
+  await plot.scrollIntoViewIfNeeded();
+  const box = (await plot.boundingBox())!;
+  await page.mouse.click(box.x + 0.5, box.y + 30);
+  expect((await ask(page, 'about()')).clock.displayedTick).toBeLessThan(20);
 });

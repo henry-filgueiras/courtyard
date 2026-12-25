@@ -8,8 +8,10 @@ import type { Evidence, Gate } from './world';
 export type GateName = 'deployed' | 'charged' | 'target' | 'path' | 'aligned';
 export const GATES: readonly GateName[] = ['deployed', 'charged', 'target', 'path', 'aligned'];
 
+type Conditions = Pick<Gate, GateName>;
+
 /** All five conditions at once. null = not evaluated, because an earlier one left nothing to measure. */
-export function gateStates(g: Gate): Record<GateName, boolean | null> {
+export function gateStates(g: Conditions): Record<GateName, boolean | null> {
   const known = g.target !== null;
   return {
     deployed: g.deployed, charged: g.charged, target: g.deployed ? known : null,
@@ -17,7 +19,7 @@ export function gateStates(g: Gate): Record<GateName, boolean | null> {
   };
 }
 
-export const closedGates = (g: Gate): GateName[] => {
+export const closedGates = (g: Conditions): GateName[] => {
   const states = gateStates(g);
   return GATES.filter((k) => states[k] === false);
 };
@@ -92,4 +94,43 @@ export function toText(value: unknown, pad = ''): string {
   const rows = Array.isArray(value) ? value.map((v) => inner + toText(v, inner))
     : Object.entries(value as object).filter(([, v]) => v !== undefined).map(([k, v]) => `${inner}${JSON.stringify(k)}: ${toText(v, inner)}`);
   return `${Array.isArray(value) ? '[' : '{'}\n${rows.join(',\n')}\n${pad}${Array.isArray(value) ? ']' : '}'}`;
+}
+
+/* ---------- a machine's conditions over time ---------- */
+
+/** From the first tick on which something held up to, but not including, the first on which it did not. */
+export type Span = [from: number, to: number];
+
+export interface Lanes {
+  charged: Span[];
+  /** The shot would have been worth firing. */
+  clear: Span[];
+  /** Armor stood in the way. Neither this nor `clear` holds while there is no target. */
+  armor: Span[];
+  aligned: Span[];
+  /** Ticks on which it fired. */
+  fired: number[];
+}
+
+/** Folds the gate that was recorded on each tick into spans. Reads the decision; never makes it again. */
+export function gateLanes(frames: readonly Frame[], unit: number | null, from: number, to: number): Lanes {
+  const lanes: Lanes = { charged: [], clear: [], armor: [], aligned: [], fired: [] };
+  const first = frames[0]?.tick ?? 0;
+  for (let t = Math.max(from, first); t <= to; t++) {
+    const gate = frames[t - first]?.units.find((u) => u.id === unit)?.gate;
+    if (!gate) continue;
+    const states = gateStates(gate);
+    const mark = (lane: Span[], on: boolean | null): void => {
+      if (!on) return;
+      const last = lane.at(-1);
+      if (last?.[1] === t) last[1] = t + 1;
+      else lane.push([t, t + 1]);
+    };
+    mark(lanes.charged, states.charged);
+    mark(lanes.clear, states.path);
+    mark(lanes.armor, gate.path === 'shield');
+    mark(lanes.aligned, states.aligned);
+    if (gate.fired) lanes.fired.push(t);
+  }
+  return lanes;
 }

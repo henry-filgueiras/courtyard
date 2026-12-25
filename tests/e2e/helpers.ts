@@ -31,3 +31,13 @@ export async function drag(page: Page, slider: string, value: number): Promise<v
     node.dispatchEvent(new Event('input'));
   }, value);
 }
+
+/** Loads a run into the page by its recipe, stopped at a tick of our choosing. Needs ?debug=1. */
+export async function loadRun(page: Page, tick: number, orders: object[] = []): Promise<void> {
+  const { recipe } = await page.evaluate(() => window.courtyardDebug!.exportRun()) as { recipe: object };
+  await press(page, 'panel-run');
+  await page.locator('#recipe').fill(JSON.stringify({ ...recipe, tick, orders }));
+  await press(page, 'load-text');
+  await expect(app(page)).toHaveAttribute('data-tick', String(tick));
+  await press(page, 'close-panel');
+}

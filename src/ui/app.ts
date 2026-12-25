@@ -15,6 +15,7 @@ import { button, h, text, visible } from './dom';
 import { copy, download, exportBox } from './export';
 import { createLab } from './lab';
 import { load, save } from './storage';
+import { createTimeline } from './timeline';
 import { createTrials } from './trials';
 import { NAMES, explain, healthOf } from './words';
 
@@ -135,7 +136,7 @@ export function startApp(host: HTMLElement): void {
   const panelTitle = h('h2');
   const aside = h('aside', { hidden: true }, h('div', { class: 'panel-head' }, panelTitle, button('Close', 'close-panel', () => openPanel(null), 'button quiet')), panelBody);
   const trials = createTrials(stage, host, {
-    build: __BUILD__, calm: () => motion.matches, base: () => currentRecipe(), changed: () => { dirty = true; },
+    build: __BUILD__, calm: () => motion.matches, base: () => currentRecipe(), changed: () => { dirty = true; }, adopt,
   });
   host.append(header, h('div', { class: 'middle' }, stage, aside), planStrip, battleStrip, dock);
 
@@ -177,6 +178,17 @@ export function startApp(host: HTMLElement): void {
     notice = '';
     persist();
     rebuild();
+  }
+
+  /** Starts a fresh plan from another arrangement, facing the same assault. The old plan goes to undo. */
+  function adopt(next: LayoutItem[], said: string): void {
+    const strength = run.rho;
+    openPanel(null);
+    toPlan();
+    run.rho = strength;
+    edit(next);
+    notice = said;
+    refresh();
   }
 
   function travel(from: LayoutItem[][], to: LayoutItem[][]): void {
@@ -505,7 +517,8 @@ export function startApp(host: HTMLElement): void {
   const inspectText = h('p');
   const facts = h('p', { class: 'fine' });
   const shotLog = h('div', { class: 'shots' });
-  const inspector = h('div', {}, inspectTitle, inspectText, gateList, facts, h('h3', {}, 'Recent Lance shots'), h('p', { class: 'fine' }, 'Tap one to go to its exact tick.'), shotLog,
+  const timeline = createTimeline((tick) => seek(tick));
+  const inspector = h('div', {}, inspectTitle, inspectText, gateList, timeline.root, facts, h('h3', {}, 'Recent Lance shots'), h('p', { class: 'fine' }, 'Tap one to go to its exact tick.'), shotLog,
     h('div', { class: 'row again' }, button('Export diagnostic bundle', 'inspect-export', () => { openPanel('run'); bundle.run(); bundle.root.scrollIntoView({ block: 'center' }); })));
   let logKey = '';
 
@@ -524,6 +537,8 @@ export function startApp(host: HTMLElement): void {
       });
     }
     text(facts, u ? `Tick ${at.tick}. Shots fired: ${u.shots}.${u.gate.target ? ` Target: enemy ${u.gate.target}.` : ''}${u.kind === 'barricade' ? '' : ' It fires on the first tick all five hold.'}` : `Tick ${at.tick}.`);
+    timeline.show(mode === 'battle' && u?.kind === 'lance');
+    if (mode === 'battle' && u?.kind === 'lance') timeline.draw({ title: 'What it was waiting for', series: [{ name: `Lance ${u.id}`, frames, unit: u.id }], from: frames[0]!.tick, to: head().tick, cursor: at.tick });
     if (playing && paints % 12) return;
     const shots = frames.flatMap((f) => (f.tick > at.tick && !live() ? [] : f.events)).filter((x) => x.type === 'shot' && x.weapon === 'lance').slice(-12).reverse();
     const key = shots.map((s) => `${s.tick}:${s.type === 'shot' ? s.source : ''}`).join();
@@ -550,10 +565,10 @@ export function startApp(host: HTMLElement): void {
     h('ul', {},
       h('li', {}, 'A Rattler fires constantly. Even blocked rounds worry a carrier, and its plate turns toward whoever worries it most.'),
       h('li', {}, 'A Lance stores one heavy shot. Five bars and a lit bore mean ready. It will not waste the shot on armor.'),
-      h('li', {}, 'A coral palm means ready, but armor is in the way right now. It clears itself.'),
+      h('li', {}, 'A coral palm means ready, but armor is in the way right now. It sits on the line of the Lance that is waiting, and clears itself.'),
       h('li', {}, 'Barricades reroute walkers. Fire passes over them.'),
       h('li', {}, 'Damage left over after a Lance kill carries on to whatever is behind.'),
-      h('li', {}, 'Ghost asks what if: it replays your run with one machine starting somewhere else and shows both at once.')),
+      h('li', {}, 'Ghost asks what if: it replays your run with one machine starting somewhere else and shows both at once. If you like the ghost better, make it your plan.')),
     h('h3', {}, 'Building'),
     h('p', {}, 'Tap a machine in the dock, tap a cell to preview, then tap again or press Place. Tap a placed machine to move or turn it, or drag it. During combat a move takes time, and the machine is offline until it lands.'),
     h('h3', {}, 'Keyboard'),

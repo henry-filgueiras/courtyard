@@ -193,6 +193,9 @@ figcaption { font-size: 13px; margin-bottom: 4px; }
 .spark.heavy { stroke: #fff4dc; stroke-width: 2; }
 .spark.plate-hit { stroke: #fff4dc; stroke-width: 2.5; }
 .spark.friendly { stroke: var(--ice); }
+.hold-line { fill: none; stroke: var(--ice); stroke-width: 1.4; opacity: 0.6; }
+.hold-line.own { stroke-width: 2; opacity: 1; }
+.hold-stop { fill: none; stroke: var(--coral); stroke-width: 1.8; stroke-linecap: round; }
 .palm-edge { fill: var(--ground); stroke: var(--ground); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 .palm-fingers { fill: none; stroke: var(--coral); stroke-width: 2.9; stroke-linecap: round; }
 .palm-pad { fill: var(--coral); }
@@ -238,7 +241,48 @@ figcaption { font-size: 13px; margin-bottom: 4px; }
 .bookmark span { color: var(--soft); }
 .warn { border-left: 3px solid var(--amber); padding: 2px 0 2px 10px; }
 .again { margin-top: 18px; }
+.versus .band th { padding: 12px 0 5px; color: var(--ink); font-weight: 700; text-align: left; }
+.versus .whole .band th { padding-top: 6px; }
+.versus .band small { display: block; font-size: 13px; font-weight: 400; color: var(--soft); }
+.versus.exact { font-size: 13px; }
+.versus.exact th, .versus.exact td { padding: 3px 0 3px 8px; vertical-align: top; }
+.versus.exact tr > :first-child { padding-left: 0; }
+.versus.exact .who th { padding-top: 9px; color: var(--ink); font-weight: 700; }
+.trials .versus + .row { margin-top: 14px; }
+.part-head, .tick-head { display: flex; align-items: center; gap: 6px; }
+.part-head { justify-content: space-between; margin-top: 14px; }
+.part-head h3 { margin: 0; }
+.part-head .seg { padding: 0 9px; }
+.this-tick { scroll-margin-top: 220px; margin-bottom: 14px; }
+.tick-head { margin-top: 8px; }
+.tick-head strong { flex: 1; min-width: 0; }
+.trials .timeline { position: sticky; top: -4px; z-index: 2; margin: 14px -18px 0; padding: 8px 18px; background: var(--panel); border-block: 1px solid var(--line); }
+.lane-spans { stroke-width: 1; opacity: 0.35; stroke: var(--ink); }
 .trials textarea, #export-bundle-text { white-space: pre; }
+
+/* a Lance's conditions over time */
+.timeline { margin: 12px 0; font-size: 12px; }
+.timeline-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin-bottom: 4px; }
+.keys-row { display: flex; gap: 10px; color: var(--soft); }
+.swatch::before { content: ''; display: inline-block; width: 10px; height: 5px; margin-right: 5px; background: var(--ice); vertical-align: 2px; }
+.swatch.ghostly::before { background: #c4b5fd40; box-shadow: inset 0 0 0 1px var(--spectre); }
+.swatch.armor::before { height: 1.5px; background: var(--coral); vertical-align: 3px; }
+.timeline-body { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
+.timeline-rows { display: grid; grid-auto-rows: 17px; line-height: 17px; color: var(--soft); }
+.lanes-plot { width: 100%; height: 68px; display: block; cursor: crosshair; touch-action: pan-y; }
+.lanes-plot path { fill: none; vector-effect: non-scaling-stroke; }
+.lanes-plot .rows { stroke: var(--line); }
+.lanes-plot .bars { fill: var(--ice); }
+.lanes-plot .bars.ghostly { fill: #c4b5fd40; stroke: var(--spectre); } /* outlined, as on the board: the two hues are close */
+.lanes-plot .fired { fill: #e6fbff; }
+.lanes-plot .fired.ghostly { fill: var(--spectre); }
+.lanes-plot .armor { fill: var(--coral); }
+.lanes-plot .shots { stroke: var(--ice); opacity: 0.3; }
+.lanes-plot .shots.ghostly { stroke: var(--spectre); }
+.lanes-plot .at { stroke: var(--ink); }
+.lanes-plot .hover { opacity: 0.4; }
+.timeline .ends { grid-column: 2; }
+.reading { display: block; color: var(--ink); font-variant-numeric: tabular-nums; min-height: 1.4em; }
 
 /* smaller landscape and portrait */
 @media (max-width: 1100px) {

@@ -40,7 +40,7 @@ A snapshot of a past tick has `historical: true` and `digest: null`. A frame is 
 
 - `gates` holds all five conditions at once; `waitingOn` lists the false ones. `null` means not evaluated, because there was no target to measure against. `reason` is the single one the HUD shows.
 - `decision.selections[].candidates[]`: every enemy, with either `excluded` (`outside`, `range`, `wall`) or the five weighted `terms`, which add up to `score`. `chosen` is the highest score.
-- `decision.evaluations[]`: each time the gate was read this tick. There can be several: when a shot kills something, waiting guns look again. The last one is what the trigger obeyed, repeated as `final` (`aim`, `aimError`, `delivered`, `required`) and `blocker` (`kind`, `enemy`, `x`, `y`).
+- `decision.evaluations[]`: each time the gate was read this tick. There can be several: when a shot hurts something, waiting guns look again. The last one is what the trigger obeyed, repeated as `final` (`aim`, `aimError`, `delivered`, `required`) and `blocker` (`kind`, `enemy`, `x`, `y`).
 - `delivered` is a straight ray traced at that instant. For a Lance it is what the shot does. For a Rattler it is a forecast, because the plate can move while the round flies.
 - `charge` and the picture are from the end of the tick, so a gun that fired shows an empty charge and `gates.charged: true`.
 - `decision.status` is `unavailable` when nobody was recording. Detail is kept for every machine with `?debug=1`, otherwise only for the selected machine from the moment it is selected.
@@ -106,8 +106,10 @@ npm run -s probe -- trial.json                              # replay it and chec
 
 The file holds both recipes, both summaries, and:
 
+- `common`: totals for both runs up to `tick`, the last one that both of them played. `original.summary` and `ghost.summary` cover each run to its own end, so their totals also reflect how long it went on. `endedFirst` names the shorter run, or is `null`.
 - `bookmarks`: the first lasting difference of each kind (`target`, `focus`, `shot`, `impact`, `fate`). Differences shorter than a quarter second are ignored. An `impact` bookmark is the same shot, at the same enemy and time, meeting something else.
-- `fates`: enemies that arrived in both runs and ended differently.
+- `exact`: the first tick of each kind on which the runs disagree at all, with nothing filtered. `lasted` is the number of ticks until they agreed again, or `null`. It adds a kind, `gate`: a different set of conditions a machine was waiting on, in the words of `waiting.together`. A shot reads `<number>@<tick> <target>`, an impact `<number>@<tick> <what it met>`, a fate `<result>@<tick> <by>`. In the page, **Exact tick** lists these and compares every recorded value on the tick on screen.
+- `fates`: enemies that arrived in both runs and ended differently. `later: true` means it was still standing when the shorter run ended, so only the longer run saw what became of it.
 - `correspondence`: who is who. One extra shot renumbers every later enemy, so runs are matched by role: `start-3` is the third layout item, `order-1` what the first order built, `enemy-7` the seventh to arrive.
 - `ghost.refusedOrders`: later orders that no longer fit, for example onto a cell the ghost occupies.
 - `compatible`: `false` when the recipe came from other rules or tuning. Then neither side reproduces the recording, and `reproduced` stays `null`.
@@ -121,7 +123,9 @@ Both sides play on without orders after the recorded tick, until the assault end
 | | Original | Ghost |
 | --- | --- | --- |
 | Result | exit fell at 35.36 s | held |
-| Stopped / through | 2 / 3 | 26 / 1 |
+| Whole run: stopped / through | 2 / 3 | 26 / 1 |
+| First 35.36 s: stopped / through | 2 / 3 | 5 / 0 |
+| First 35.36 s: shots / damage | 386 / 190 | 259 / 720 |
 | Lance 3's first shot | 21.56 s, at a runner | 8.43 s, at the first carrier |
 
-At 8.43 s the Rattlers have drawn the first carrier's plate west in both runs. In the original both Lances stand behind that plate, charged and held. In the ghost one of them is looking at its back.
+At 8.43 s the Rattlers have drawn the first carrier's plate west in both runs. In the original both Lances stand behind that plate, charged and held. In the ghost one of them is looking at its back. The ghost does nearly four times the damage in the same time with fewer shots; its larger whole-run totals mostly show that it lasted longer.

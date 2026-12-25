@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PRESETS, buildSetup, type RunConfig } from '../src/scenarios';
+import { differencesAt, divergences, splits, type Divergence } from '../src/sim/divergence';
 import { makeRecipe, parseRecipe, runRecipe, type Recipe } from '../src/sim/recipe';
-import { Roster, applyChange, changeProblem, compare, runTrialNow, type Change, type Comparison, type Side } from '../src/sim/trial';
+import { Roster } from '../src/sim/roster';
+import { applyChange, changeProblem, compare, runTrialNow, type Change, type Comparison, type Side } from '../src/sim/trial';
 import { createWorld, issue, step, type LayoutItem, type World } from '../src/sim/world';
 
 const layoutOf = (id: string): LayoutItem[] => PRESETS.find((p) => p.id === id)!.layout;
@@ -67,6 +69,9 @@ describe('who is who', () => {
     const c = compare(base, { item: 4, to: { facing: 2 } }, original, twin, FACTS);
     expect(c.bookmarks).toEqual([]);
     expect(c.fates).toEqual([]);
+    expect(divergences(original, twin)).toEqual([]); // not on any tick, however closely one looks
+    expect(c.exact).toEqual([]);
+    expect(c.common.original).toEqual(c.common.ghost);
     expect(c.correspondence.filter((x) => x.original !== x.ghost).length).toBeGreaterThan(20);
   });
 
@@ -108,6 +113,72 @@ describe('who is who', () => {
     const blocked = runTrialNow(base, EAST, BRIEF).comparison;
     expect(blocked.ghost.refusedOrders).toEqual([{ order: 2, tick: 1200, problem: 'Occupied' }]);
     expect(blocked.ghost.recipe.orders).toHaveLength(2);
+  });
+});
+
+describe('to the exact tick', () => {
+  const { comparison: c, original, ghost } = runTrialNow(plan('sameside'), EAST, { build: 'test' });
+
+  it('finds every stretch of disagreement, and calls the end of the shorter run open', () => {
+    expect(splits([[1, 'x'], [5, 'y'], [9, 'x']], [[1, 'x'], [7, 'y']], 20)).toEqual([{ from: 5, to: 7, a: 'y', b: 'x', stops: [5, 7] }, { from: 9, to: null, a: 'x', b: 'y', stops: [9] }]);
+    expect(splits([[2, 'x'], [4, 'z'], [6, null]], [], 20)).toEqual([{ from: 2, to: 6, a: 'x', b: null, stops: [2, 4, 6] }]); // one stretch, in two forms
+    expect(splits([[3, 'x'], [3, null]], [], 20)).toEqual([]); // changed and changed back within one tick
+    expect(splits([[3, 'x']], [], 3)).toEqual([]);
+  });
+
+  it('sees what the bookmarks leave out: a flicker of three ticks, and a death one Lance sooner', () => {
+    const { comparison } = runTrialNow(plan('flank'), { item: 3, to: { c: 17, r: 4 } }, FACTS);
+    const [exact, lasting] = [comparison.exact, comparison.bookmarks].map((list) => (kind: string) => list.find((x) => x.kind === kind)!) as [(k: string) => Comparison['exact'][0], (k: string) => Comparison['bookmarks'][0]];
+    expect(exact('focus')).toMatchObject({ lasted: 3 });
+    expect(exact('focus').tick).toBeLessThan(lasting('focus').tick);
+    expect(exact('fate').text).toBe('Carrier no. 1 is stopped at tick 1181 by Lance 4 in the original and is stopped at tick 1122 by Lance 3 in the ghost.');
+    for (const b of comparison.bookmarks) expect(exact(b.kind).tick).toBeLessThanOrEqual(b.tick);
+  });
+
+  it('agrees with the pictures: every gate and target difference is there on its first tick and gone on its last', () => {
+    const every = divergences(original, ghost).filter((d) => d.kind === 'gate' || d.kind === 'target');
+    expect(every.length).toBeGreaterThan(100);
+    const has = (d: Divergence, tick: number): boolean => differencesAt(original, ghost, tick).some((x) => x.subject === d.subject && x.what === (d.kind === 'gate' ? 'state' : 'target'));
+    for (const d of every) {
+      expect(has(d, d.tick)).toBe(true);
+      expect(has(d, d.tick - 1)).toBe(false);
+      if (d.lasted !== null) expect(has(d, d.tick + d.lasted)).toBe(false);
+    }
+  });
+
+  it('compares one tick without a tolerance, and nothing after the shorter run', () => {
+    expect(differencesAt(original, ghost, 0)).toEqual([{ subject: 'start-3', what: 'cell', original: '6, 7', ghost: '21, 4' }]);
+    const shot = c.exact.find((d) => d.kind === 'shot')!;
+    expect(differencesAt(original, ghost, shot.tick)).toContainEqual({ subject: 'start-3', what: 'state', original: 'blocked', ghost: 'fires' });
+    expect(differencesAt(original, original, 2000)).toEqual([]);
+    expect(differencesAt(original, ghost, original.end)).not.toEqual([]);
+    expect(differencesAt(original, ghost, original.end + 1)).toEqual([]);
+  });
+});
+
+describe('whole runs and the time they share', () => {
+  it('adds up both runs over the same ticks, and the shorter one is all of itself', () => {
+    const { comparison: { common, original, ghost, fates, bookmarks }, ghost: side } = runTrialNow(plan('sameside'), EAST, FACTS);
+    expect(common).toMatchObject({ tick: original.summary.tick, endedFirst: 'original' });
+    const { kills, leaks, standing, shots, damage, spawned } = original.summary;
+    expect(common.original).toMatchObject({ kills, leaks, standing, shots, damage, arrived: spawned });
+    // The longer run, stopped on that tick, is what its half of the comparison describes.
+    const w = createWorld(buildSetup(run, applyChange(layoutOf('sameside'), EAST)));
+    while (w.tick < common.tick) step(w);
+    expect(common.ghost).toMatchObject({ kills: w.kills, leaks: w.leaks, standing: w.enemies.length, arrived: w.spawned, shots: w.units.reduce((n, u) => n + u.shots, 0) });
+    expect(common.ghost.kills).toBeLessThan(ghost.summary.kills);
+    // More shots over the whole run, fewer over the same time: the two questions have different answers here.
+    expect(ghost.summary.shots).toBeGreaterThan(original.summary.shots);
+    expect(common.ghost.shots).toBeLessThan(common.original.shots);
+    // What only the longer run lived to see is marked, and is not offered as the place where they part.
+    expect(fates.filter((f) => f.later)).toHaveLength(3);
+    for (const f of fates) expect(f.later).toBe(f.original.fate === 'standing' && side.fates.find((x) => side.roster.key(x.enemy) === f.enemy)!.tick! > common.tick);
+    for (const b of bookmarks) expect(b.tick).toBeLessThanOrEqual(common.tick);
+  });
+
+  it('knows when both stopped together', () => {
+    const { common } = runTrialNow(plan(), { item: 3, to: { c: 17, r: 4 } }, { ...FACTS, horizon: 900 }).comparison;
+    expect(common).toMatchObject({ tick: 900, endedFirst: null });
   });
 });
 

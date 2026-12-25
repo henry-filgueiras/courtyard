@@ -1,9 +1,11 @@
 import { buildSetup, type RunConfig } from '../scenarios';
 import { CONFIG_HASH, SIM_VERSION, TICK_RATE, type BuildKind, type EnemyKind } from './config';
+import { commonEnd, describeDivergence, divergences, firstOfEach, goneAt, landedOn, shotsOf, splits, totalsThrough, tracks, type Divergence, type Shot, type Totals } from './divergence';
 import { capture, worldDigest, type Frame } from './frame';
 import { placementProblem } from './grid';
 import { makeRecipe, type Recipe } from './recipe';
 import { Recorder, type Recorded } from './recorder';
+import { KIND_NAMES, Roster, nameOf } from './roster';
 import { Tally, type Fate, type RunSummary } from './summary';
 import { createWorld, issue, step, type LayoutItem, type Order, type World } from './world';
 
@@ -46,44 +48,6 @@ export function changeProblem(run: RunConfig, layout: readonly LayoutItem[], cha
     return error instanceof Error ? error.message : 'That layout is not allowed';
   }
   return null;
-}
-
-/* ---------- who is who ---------- */
-
-/**
- * Ids come from one counter that projectiles also use, so an extra shot renumbers every later enemy. Runs are
- * therefore matched by role: the machine's place in the layout or order list, the enemy's place in the march.
- */
-export class Roster {
-  private readonly keys = new Map<number, string>();
-  private readonly ids = new Map<string, number>();
-  readonly kinds = new Map<string, BuildKind | EnemyKind>();
-  add(key: string, id: number, kind: BuildKind | EnemyKind): void {
-    this.keys.set(id, key);
-    this.ids.set(key, id);
-    this.kinds.set(key, kind);
-  }
-  key(id: number): string;
-  key(id: number | null): string | null;
-  key(id: number | null): string | null {
-    return id === null ? null : this.keys.get(id) ?? `unknown-${id}`;
-  }
-  id(key: string | null): number | null {
-    return key === null ? null : this.ids.get(key) ?? null;
-  }
-  all(): string[] {
-    return [...this.ids.keys()];
-  }
-}
-
-const KIND_NAMES: Record<BuildKind | EnemyKind, string> = { rattler: 'Rattler', lance: 'Lance', barricade: 'Barricade', carrier: 'carrier', runner: 'runner' };
-
-/** "Lance 3", "Rattler placed by order 1", "carrier no. 7". */
-export function nameOf(roster: Roster, key: string | null): string {
-  if (key === null) return 'nothing';
-  const [role, n] = key.split('-') as [string, string];
-  const kind = KIND_NAMES[roster.kinds.get(key)!] ?? 'something';
-  return role === 'start' ? `${kind} ${n}` : role === 'order' ? `${kind} placed by order ${n}` : `${kind} no. ${n}`;
 }
 
 /* ---------- playing one side ---------- */
@@ -185,11 +149,15 @@ export interface Bookmark {
   text: string;
 }
 
+export type ExactDivergence = Omit<Divergence, 'stops'> & { ids: Bookmark['ids']; text: string };
+
 export interface FateChange {
   enemy: string;
   kind: EnemyKind;
   original: { fate: Fate['fate']; tick: number | null; by: string | null };
   ghost: { fate: Fate['fate']; tick: number | null; by: string | null };
+  /** True when it was still standing as the shorter run ended, and only the longer run saw what became of it. */
+  later: boolean;
 }
 
 export interface Comparison {
@@ -204,6 +172,11 @@ export interface Comparison {
   /** Did the original, replayed here, match the state its recipe recorded? null = the recipe recorded none, or not reached. */
   reproduced: boolean | null;
   change: { item: number; machine: BuildKind; from: LayoutItem; to: LayoutItem; text: string };
+  /**
+   * Both runs measured over the same stretch: up to the last tick that both of them simulated. The summaries
+   * cover each run to its own end, so their totals also reflect how long it went on.
+   */
+  common: { tick: number; /** The run that ended there, or null if both did. */ endedFirst: 'original' | 'ghost' | null; original: Totals; ghost: Totals };
   /** Both sides stop here if the assault has not ended by itself. */
   horizon: number;
   /** After this tick the recipe holds no more orders; both sides play on without any. */
@@ -211,6 +184,8 @@ export interface Comparison {
   original: { recipe: Recipe; summary: RunSummary };
   ghost: { recipe: Recipe; summary: RunSummary; refusedOrders: Refusal[] };
   bookmarks: Bookmark[];
+  /** The first tick of each kind on which the runs disagree at all, however briefly. */
+  exact: ExactDivergence[];
   fates: FateChange[];
   /** Which id each role had on each side. */
   correspondence: { key: string; kind: BuildKind | EnemyKind; original: number | null; ghost: number | null }[];
@@ -262,17 +237,25 @@ export function compare(base: Recipe, change: Change, a: Side, b: Side, opts: Tr
   if (a.refused.length) problems.push(`${a.refused.length} of the original's own orders could not be repeated here.`);
   const [from, to] = [base.layout[change.item - 1]!, applyChange(base.layout, change)[change.item - 1]!];
   const keys = [...new Set([...a.roster.all(), ...b.roster.all()])];
+  const tick = commonEnd(a, b);
   return {
     format: 'courtyard-comparison', version: 1, build: opts.build, simulation: SIM_VERSION, config: CONFIG_HASH,
     compatible, problems, reproduced,
     change: { item: change.item, machine: from.kind, from: { ...from }, to: { ...to }, text: describeChange(change, from) },
+    common: { tick, endedFirst: a.end === b.end ? null : a.end < b.end ? 'original' : 'ghost', original: totalsThrough(a, tick), ghost: totalsThrough(b, tick) },
     horizon: opts.horizon ?? HORIZON, recordedTick: base.tick,
     original: { recipe: a.recipe, summary: a.summary },
     ghost: { recipe: b.recipe, summary: b.summary, refusedOrders: b.refused },
-    bookmarks: findBookmarks(a, b), fates: changedFates(a, b),
+    bookmarks: findBookmarks(a, b), exact: firstOfEach(divergences(a, b)).map((d) => pinpoint(d, a, b)), fates: changedFates(a, b),
     correspondence: keys.map((key) => ({ key, kind: (a.roster.kinds.get(key) ?? b.roster.kinds.get(key))!, original: a.roster.id(key), ghost: b.roster.id(key) })),
   };
 }
+
+/** A divergence with everything needed to go and look at it. */
+export const pinpoint = ({ kind, tick, lasted, subject, original, ghost }: Divergence, a: Side, b: Side): ExactDivergence => {
+  const d = { kind, tick, lasted, subject, original, ghost };
+  return { ...d, ids: { original: a.roster.id(d.subject), ghost: b.roster.id(d.subject) }, text: describeDivergence(d, a, b) };
+};
 
 const COMPASS = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 export function describeChange(change: Change, from: LayoutItem): string {
@@ -284,65 +267,8 @@ export function describeChange(change: Change, from: LayoutItem): string {
 
 const at = (tick: number | null): string => (tick === null ? 'never' : `${(tick / TICK_RATE).toFixed(2)} s`);
 
-/** A value that holds from one change to the next. */
-type Track = [tick: number, value: string | null][];
-
-function tracks(side: Side, type: 'target' | 'focus'): Map<string, Track> {
-  const out = new Map<string, Track>();
-  for (const e of side.events) {
-    if (e.type !== type) continue;
-    const key = side.roster.key(e.type === 'target' ? e.unit : e.enemy);
-    const list = out.get(key) ?? [];
-    out.set(key, list);
-    list.push([e.tick, side.roster.key(e.to)]);
-  }
-  return out;
-}
-
-/** First stretch of at least SLACK ticks during which two tracks hold different values. */
-function firstSplit(a: Track, b: Track, until: number): { tick: number; a: string | null; b: string | null } | null {
-  const ticks = [...new Set([...a, ...b].map(([t]) => t))].filter((t) => t < until).sort((x, y) => x - y);
-  const value = (track: Track, t: number): string | null => track.filter(([s]) => s <= t).at(-1)?.[1] ?? null;
-  let since: { tick: number; a: string | null; b: string | null } | null = null;
-  for (const t of ticks) {
-    if (since && t - since.tick >= SLACK) return since;
-    const [va, vb] = [value(a, t), value(b, t)];
-    if (va === vb) since = null;
-    else since ??= { tick: t, a: va, b: vb };
-  }
-  return since && until - since.tick >= SLACK ? since : null;
-}
-
-interface Shot {
-  tick: number;
-  target: string;
-  /** What it met, in order: "body enemy-3", "shield enemy-4". Empty = a miss. null = still flying at the end. */
-  result: string[] | null;
-  landed: number;
-}
-
-function shotsOf(side: Side): Map<string, Shot[]> {
-  const guns = new Map<string, Shot[]>();
-  const byLabel = new Map<string, Shot>();
-  for (const e of side.events) {
-    if (e.type === 'shot') {
-      const shot: Shot = { tick: e.tick, target: side.roster.key(e.target), result: null, landed: e.tick };
-      byLabel.set(e.shot, shot);
-      const key = side.roster.key(e.source);
-      if (!guns.has(key)) guns.set(key, []);
-      guns.get(key)!.push(shot);
-    } else if (e.type === 'impact' || e.type === 'wall' || e.type === 'spent') {
-      const shot = byLabel.get(e.shot)!;
-      shot.result ??= [];
-      shot.landed = e.tick;
-      if (e.type === 'impact') shot.result.push(`${e.part} ${side.roster.key(e.enemy)}`);
-    }
-  }
-  return guns;
-}
-
 function findBookmarks(a: Side, b: Side): Bookmark[] {
-  const until = Math.min(a.end, b.end);
+  const until = commonEnd(a, b);
   const found: Bookmark[] = [];
   /** Keeps the earliest of each kind. */
   const offer = (kind: BookmarkKind, tick: number, subject: string, original: Moment, ghost: Moment): void => {
@@ -362,13 +288,13 @@ function findBookmarks(a: Side, b: Side): Bookmark[] {
     for (const key of new Set([...ta.keys(), ...tb.keys()])) {
       // An enemy's focus can only be compared while it is alive on both sides.
       const last = type === 'target' ? until : Math.min(until, goneAt(a, key), goneAt(b, key));
-      const split = firstSplit(ta.get(key) ?? [], tb.get(key) ?? [], last);
+      const split = splits(ta.get(key) ?? [], tb.get(key) ?? [], last).find((s) => (s.to ?? last) - s.from >= SLACK);
       if (!split) continue;
       const say = (side: Side, v: string | null): Moment => ({
-        tick: split.tick, value: v,
+        tick: split.from, value: v,
         text: type === 'target' ? v ? `aims at ${nameOf(side.roster, v)}` : 'has no target' : v ? `turns its plate toward ${nameOf(side.roster, v)}` : 'is unprovoked',
       });
-      offer(type, split.tick, key, say(a, split.a), say(b, split.b));
+      offer(type, split.from, key, say(a, split.a), say(b, split.b));
     }
   }
 
@@ -390,7 +316,7 @@ function findBookmarks(a: Side, b: Side): Bookmark[] {
       if (x.result && y.result && x.result.join() !== y.result.join()) {
         const say = (side: Side, s: Shot): Moment => ({
           tick: s.landed, value: s.result!.join(', ') || null,
-          text: s.result!.length ? `lands shot ${i + 1} on ${s.result!.map((r) => landed(side.roster, r)).join(', then ')}` : `misses with shot ${i + 1}`,
+          text: s.result!.length ? `lands shot ${i + 1} on ${s.result!.map((r) => landedOn(side.roster, r)).join(', then ')}` : `misses with shot ${i + 1}`,
         });
         offer('impact', Math.min(x.landed, y.landed), gun, say(a, x), say(b, y));
       }
@@ -398,6 +324,7 @@ function findBookmarks(a: Side, b: Side): Bookmark[] {
   }
 
   for (const f of changedFates(a, b)) {
+    if (f.later) continue; // one run had stopped watching, which is not a difference between them
     const say = (side: Side, s: FateChange['original']): Moment => ({
       tick: s.tick, value: s.fate, text: s.fate === 'killed' ? `is stopped by ${nameOf(side.roster, s.by)} at ${at(s.tick)}` : s.fate === 'leaked' ? `gets through at ${at(s.tick)}` : 'is still standing at the end',
     });
@@ -407,20 +334,14 @@ function findBookmarks(a: Side, b: Side): Bookmark[] {
 }
 
 const sentence = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
-function landed(roster: Roster, result: string): string {
-  const [part, key] = result.split(' ') as [string, string];
-  return `the ${part === 'shield' ? 'plate' : 'body'} of ${nameOf(roster, key)}`;
-}
-
-const goneAt = (side: Side, key: string): number => side.fates.find((f) => side.roster.key(f.enemy) === key)?.tick ?? Infinity;
-
 /** Enemies that arrived on both sides and met a different end. */
 function changedFates(a: Side, b: Side): FateChange[] {
+  const last = commonEnd(a, b);
   const other = new Map(b.fates.map((f) => [b.roster.key(f.enemy), f]));
   const told = (side: Side, f: Fate): FateChange['original'] => ({ fate: f.fate, tick: f.tick, by: side.roster.key(f.by) });
   return a.fates.flatMap((f) => {
     const enemy = a.roster.key(f.enemy);
     const g = other.get(enemy);
-    return g && g.fate !== f.fate ? [{ enemy, kind: f.kind, original: told(a, f), ghost: told(b, g) }] : [];
+    return g && g.fate !== f.fate ? [{ enemy, kind: f.kind, original: told(a, f), ghost: told(b, g), later: Math.min(f.tick ?? Infinity, g.tick ?? Infinity) > last }] : [];
   });
 }

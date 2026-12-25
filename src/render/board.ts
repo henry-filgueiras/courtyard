@@ -4,6 +4,7 @@ import type { EnemyView, Frame, UnitView } from '../sim/frame';
 import { wrap } from '../sim/geometry';
 import { COLS, HEIGHT, ROWS, WIDTH, blockedBy, cellOf, centre, flowField, isWall, waypoint } from '../sim/grid';
 import type { SimEvent } from '../sim/world';
+import { holds } from './hands';
 import { enemy, machine, palm, type EnemyNode, type MachineNode } from './machines';
 import { Pool, arc, degrees, el, n, set, show } from './svg';
 
@@ -55,6 +56,8 @@ export class Board {
   private readonly sparks: Pool<SVGPathElement>;
   private readonly rounds: Pool<SVGPathElement>;
   private readonly palms: Pool<SVGGElement>;
+  private readonly holdLines: Pool<SVGPathElement>;
+  private readonly stops: Pool<SVGPathElement>;
   private readonly threads: Pool<SVGPathElement>;
   private readonly routePath: SVGPathElement;
   private readonly rangeRing: SVGCircleElement;
@@ -87,6 +90,8 @@ export class Board {
     }, 12);
     this.sparks = new Pool(() => el('path', { class: 'spark' }, this.layer.fx), 60);
     this.rounds = new Pool(() => el('path', { class: 'round-shot' }, this.layer.fx), 160);
+    this.holdLines = new Pool(() => el('path', { class: 'hold-line' }, this.layer.guides), 24);
+    this.stops = new Pool(() => el('path', { class: 'hold-stop' }, this.layer.marks), 24);
     this.palms = new Pool(() => palm(this.layer.marks), 24);
     this.threads = new Pool(() => el('path', { class: 'thread' }, this.layer.guides), 60);
     this.ghostCell = el('path', { class: 'ghost-cell' }, this.layer.ghost);
@@ -224,7 +229,9 @@ export class Board {
       }
 
       const target = at.enemies.find((e) => e.id === u.gate.target);
-      const guided = !!target && !u.gate.fired && (u.kind === 'lance' || s.selected === u.id);
+      // A ready gun that armor holds back has a hold line instead, along the shot that was traced.
+      const held = u.gate.charged && !!u.gate.block;
+      const guided = !!target && !u.gate.fired && !held && (u.kind === 'lance' || s.selected === u.id);
       show(node.guide as SVGElement, guided);
       if (guided) {
         const end = u.gate.aligned && u.gate.block ? u.gate.block : target;
@@ -348,20 +355,20 @@ export class Board {
   }
 
   private drawMarks(s: Scene): void {
-    this.palms.begin();
-    const perFoe = new Map<number, number>();
-    for (const u of s.at.units) {
-      // The hold marker: this gun is ready, and armour on this exact tick is why it waits.
-      if (!u.gate.block || !u.gate.charged) continue;
-      const k = perFoe.get(u.gate.target!) ?? 0;
-      perFoe.set(u.gate.target!, k + 1);
-      const node = this.palms.next();
-      if (!node) break;
-      const a = Math.atan2(u.y - u.gate.block.y, u.x - u.gate.block.x);
-      const off = 16 + k * 25;
-      set(node, { transform: `translate(${n(u.gate.block.x + Math.cos(a) * off)} ${n(u.gate.block.y + Math.sin(a) * off)})`, 'data-unit': u.id });
+    for (const pool of [this.palms, this.holdLines, this.stops]) pool.begin();
+    for (const h of holds(s.at)) {
+      const [line, stop, hand] = [this.holdLines.next(), this.stops.next(), this.palms.next()];
+      if (!line || !stop || !hand) break;
+      const own = h.unit === s.selected ? ' own' : '';
+      const [dx, dy] = [Math.cos(h.angle), Math.sin(h.angle)];
+      set(line, { d: `M${n(h.from.x)} ${n(h.from.y)}L${n(h.block.x)} ${n(h.block.y)}`, class: `hold-line${own}`, 'data-unit': h.unit });
+      set(stop, {
+        d: `M${n(h.block.x - dx * 9)} ${n(h.block.y - dy * 9)}L${n(h.block.x)} ${n(h.block.y)}M${n(h.block.x - dy * 6)} ${n(h.block.y + dx * 6)}L${n(h.block.x + dy * 6)} ${n(h.block.y - dx * 6)}`,
+        'data-unit': h.unit,
+      });
+      set(hand, { transform: `translate(${n(h.hand.x)} ${n(h.hand.y)})`, 'data-unit': h.unit });
     }
-    this.palms.end();
+    for (const pool of [this.palms, this.holdLines, this.stops]) pool.end();
 
     const u = s.at.units.find((x) => x.id === s.selected);
     const e = s.at.enemies.find((x) => x.id === (u ? u.gate.target : s.selected));

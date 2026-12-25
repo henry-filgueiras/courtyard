@@ -1,9 +1,9 @@
 {
  "format": "courtyard-comparison",
  "version": 1,
- "build": "88cfb14+",
- "simulation": 2,
- "config": "9b72bebd672a",
+ "build": "5dd5b59+",
+ "simulation": 3,
+ "config": "602bd620b09b",
  "compatible": true,
  "problems": [],
  "reproduced": null,
@@ -14,14 +14,20 @@
   "to": {"kind":"lance","c":21,"r":4,"facing":0},
   "text": "Lance 3 starts at column 21, row 4 instead of column 6, row 7"
  },
+ "common": {
+  "tick": 4243,
+  "endedFirst": "original",
+  "original": {"arrived":8,"kills":2,"leaks":3,"standing":3,"shots":386,"damage":190,"lanceDamage":190},
+  "ghost": {"arrived":8,"kills":5,"leaks":0,"standing":3,"shots":259,"damage":720,"lanceDamage":710}
+ },
  "horizon": 14400,
  "recordedTick": 0,
  "original": {
   "recipe": {
    "format": "courtyard-run",
-   "version": 2,
-   "config": "9b72bebd672a",
-   "build": "88cfb14+",
+   "version": 3,
+   "config": "602bd620b09b",
+   "build": "5dd5b59+",
    "encounter": "challenge",
    "seed": 1,
    "assault": 0,
@@ -127,9 +133,9 @@
  "ghost": {
   "recipe": {
    "format": "courtyard-run",
-   "version": 2,
-   "config": "9b72bebd672a",
-   "build": "88cfb14+",
+   "version": 3,
+   "config": "602bd620b09b",
+   "build": "5dd5b59+",
    "encounter": "challenge",
    "seed": 1,
    "assault": 0,
@@ -278,42 +284,110 @@
    "text": "Carrier no. 2 is unprovoked in the original and turns its plate toward Rattler 1 in the ghost."
   }
  ],
+ "exact": [
+  {
+   "kind": "target",
+   "tick": 778,
+   "lasted": 86,
+   "subject": "start-3",
+   "original": null,
+   "ghost": "enemy-1",
+   "ids": {"original":3,"ghost":3},
+   "text": "Lance 3 has no target in the original and aims at carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "gate",
+   "tick": 778,
+   "lasted": 86,
+   "subject": "start-3",
+   "original": "target",
+   "ghost": "path+aligned",
+   "ids": {"original":3,"ghost":3},
+   "text": "Lance 3 is waiting (no target) in the original and is waiting (blocked, turning) in the ghost."
+  },
+  {
+   "kind": "shot",
+   "tick": 1011,
+   "lasted": null,
+   "subject": "start-3",
+   "original": "1@2587 enemy-5",
+   "ghost": "1@1011 enemy-1",
+   "ids": {"original":3,"ghost":3},
+   "text": "Lance 3 fires shot 1 at tick 2587 on runner no. 5 in the original and fires shot 1 at tick 1011 on carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "fate",
+   "tick": 1491,
+   "lasted": null,
+   "subject": "enemy-1",
+   "original": "leaked@2488",
+   "ghost": "killed@1491 start-3",
+   "ids": {"original":5,"ghost":5},
+   "text": "Carrier no. 1 gets through at tick 2488 in the original and is stopped at tick 1491 by Lance 3 in the ghost."
+  },
+  {
+   "kind": "impact",
+   "tick": 1498,
+   "lasted": null,
+   "subject": "start-1",
+   "original": "41@1498 shield enemy-1",
+   "ghost": "41@1532 ",
+   "ids": {"original":1,"ghost":1},
+   "text": "Rattler 1 lands shot 41 at tick 1498 on the plate of carrier no. 1 in the original and misses with shot 41 at tick 1532 in the ghost."
+  },
+  {
+   "kind": "focus",
+   "tick": 2362,
+   "lasted": null,
+   "subject": "enemy-2",
+   "original": null,
+   "ghost": "start-1",
+   "ids": {"original":89,"ghost":80},
+   "text": "Carrier no. 2 is unprovoked in the original and turns its plate toward Rattler 1 in the ghost."
+  }
+ ],
  "fates": [
   {
    "enemy": "enemy-1",
    "kind": "carrier",
    "original": {"fate":"leaked","tick":2488,"by":null},
-   "ghost": {"fate":"killed","tick":1491,"by":"start-3"}
+   "ghost": {"fate":"killed","tick":1491,"by":"start-3"},
+   "later": false
   },
   {
    "enemy": "enemy-2",
    "kind": "carrier",
    "original": {"fate":"leaked","tick":3931,"by":null},
-   "ghost": {"fate":"killed","tick":2435,"by":"start-1"}
+   "ghost": {"fate":"killed","tick":2435,"by":"start-1"},
+   "later": false
   },
   {
    "enemy": "enemy-3",
    "kind": "carrier",
    "original": {"fate":"leaked","tick":4243,"by":null},
-   "ghost": {"fate":"killed","tick":3919,"by":"start-3"}
+   "ghost": {"fate":"killed","tick":3919,"by":"start-3"},
+   "later": false
   },
   {
    "enemy": "enemy-6",
    "kind": "carrier",
    "original": {"fate":"standing","tick":null,"by":null},
-   "ghost": {"fate":"killed","tick":4476,"by":"start-1"}
+   "ghost": {"fate":"killed","tick":4476,"by":"start-1"},
+   "later": true
   },
   {
    "enemy": "enemy-7",
    "kind": "carrier",
    "original": {"fate":"standing","tick":null,"by":null},
-   "ghost": {"fate":"killed","tick":4742,"by":"start-1"}
+   "ghost": {"fate":"killed","tick":4742,"by":"start-1"},
+   "later": true
   },
   {
    "enemy": "enemy-8",
    "kind": "carrier",
    "original": {"fate":"standing","tick":null,"by":null},
-   "ghost": {"fate":"killed","tick":4995,"by":"start-1"}
+   "ghost": {"fate":"killed","tick":4995,"by":"start-1"},
+   "later": true
   }
  ],
  "correspondence": [

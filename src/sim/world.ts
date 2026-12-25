@@ -142,7 +142,7 @@ export interface Candidate {
 }
 
 export interface Selection {
-  /** 0 = before any gun fired this tick; later passes re-choose after a target died. */
+  /** 0 = before any gun fired this tick; in later passes only a gun whose target died chooses again. */
   pass: number;
   /** Bearing of the barrel when the candidates were scored. */
   barrel: number;
@@ -649,7 +649,8 @@ function noteGate(w: World, u: Unit, was: Gate, { gate, evidence }: Omit<Evaluat
   emit(w, { type: 'gate', unit: u.id, pass, was: was.reason, reason, deployed, charged, target, path, aligned, fired, blocker: path === 'shield' ? evidence!.stop.enemy : null });
 }
 
-function fire(w: World, u: Unit, expected: number): void {
+/** Returns whether a body was hurt, and so whether what the other guns read may have changed. */
+function fire(w: World, u: Unit, expected: number): boolean {
   const weapon = u.kind as WeaponKind;
   const spec = w.config.weapons[weapon];
   const target = u.gate.target!;
@@ -667,7 +668,7 @@ function fire(w: World, u: Unit, expected: number): void {
       vx: Math.cos(u.barrel) * spec.projectileSpeed, vy: Math.sin(u.barrel) * spec.projectileSpeed,
     });
     emit(w, { ...said, projectile: id, x1: x0, y1: y0 });
-    return;
+    return false;
   }
   const trace = traceShot(w, u.x, u.y, u.barrel, spec.damage, spec.range);
   emit(w, { ...said, projectile: null, x1: trace.stop.x, y1: trace.stop.y });
@@ -677,13 +678,14 @@ function fire(w: World, u: Unit, expected: number): void {
     left -= h.damage;
   });
   if (trace.stop.kind === 'shield') absorb(w, trace.stop.enemy!, { shot, source: u, damage: left, x: trace.stop.x, y: trace.stop.y, carried: trace.hits.length > 0 });
+  return trace.hits.length > 0;
 }
 
 /**
- * Recharge and turn once, then evaluate to a fixed point: a shot can kill the body that was
- * shielding someone else's target, so unfired guns look again before the tick closes. Each gun
- * fires at most once per tick; ties resolve in build order. Guns look again after a kill but not after a
- * wound, so in rare cases a wound's effect on another gun is noticed one tick late (docs/ARCHITECTURE.md).
+ * Recharge and turn once, then evaluate to a fixed point. A shot can remove the body that was shielding
+ * someone else's target, and a wound alone can change what another shot would deliver or what counts as
+ * worthwhile, so unfired guns look again before the tick closes. Each gun fires at most once per tick; ties
+ * resolve in build order. Targets are chosen once a tick: only a gun whose target is gone chooses again.
  */
 function runWeapons(w: World, probe?: Probe): void {
   const guns = w.units.filter((u) => u.kind !== 'barricade');
@@ -718,10 +720,9 @@ function runWeapons(w: World, probe?: Probe): void {
       last.set(u, (u.gate = verdict.gate));
       if (!u.gate.fired) continue;
       waiting.delete(u);
-      fire(w, u, verdict.evidence!.delivered);
-      const before = w.enemies.length;
+      if (!fire(w, u, verdict.evidence!.delivered)) continue;
       w.enemies = w.enemies.filter((e) => e.health > 0);
-      if (w.enemies.length < before) changed = true;
+      changed = true;
     }
   }
 }

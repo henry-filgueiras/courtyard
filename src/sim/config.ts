@@ -66,5 +66,6 @@ export const CONFIG = {
 };
 
 export type Config = typeof CONFIG;
-export const SIM_VERSION = 2;
+/** 3: waiting guns look again after a wound as well as after a kill. */
+export const SIM_VERSION = 3;
 export const CONFIG_HASH = digest(JSON.stringify(CONFIG) + SIM_VERSION);

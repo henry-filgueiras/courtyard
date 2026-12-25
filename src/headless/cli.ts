@@ -214,7 +214,7 @@ function disagreements(was: Comparison, now: Comparison): string[] {
   const parts: [string, (c: Comparison) => unknown][] = [
     ['original.digest', (c) => c.original.recipe.digest], ['ghost.digest', (c) => c.ghost.recipe.digest],
     ['original.summary', (c) => c.original.summary], ['ghost.summary', (c) => c.ghost.summary],
-    ['bookmarks', (c) => c.bookmarks], ['fates', (c) => c.fates], ['correspondence', (c) => c.correspondence],
+    ['common', (c) => c.common], ['bookmarks', (c) => c.bookmarks], ['exact', (c) => c.exact], ['fates', (c) => c.fates], ['correspondence', (c) => c.correspondence],
   ];
   return parts.filter(([, get]) => JSON.stringify(get(was)) !== JSON.stringify(get(now))).map(([name]) => name);
 }

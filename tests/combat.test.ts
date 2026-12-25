@@ -4,7 +4,8 @@ import { PRESETS, buildSetup } from '../src/scenarios';
 import { CONFIG, type Config } from '../src/sim/config';
 import { capture, worldDigest } from '../src/sim/frame';
 import { rayArc, rayDisc, wrap } from '../src/sim/geometry';
-import { createWorld, issue, step, traceShot, type Enemy, type LayoutItem, type Setup, type World } from '../src/sim/world';
+import { checkTick } from '../src/sim/invariants';
+import { createWorld, issue, step, traceShot, type Enemy, type LayoutItem, type Setup, type Unit, type World } from '../src/sim/world';
 
 const deg = Math.PI / 180;
 const preset = (id: string): LayoutItem[] => PRESETS.find((p) => p.id === id)!.layout;
@@ -114,6 +115,63 @@ describe('first clear tick', () => {
     const shooters = w.events.flatMap((e) => (e.type === 'shot' ? [e.source] : []));
     expect(shooters).toEqual([b.id, a.id]);
     expect(back.health).toBe(back.maxHealth - 100);
+  });
+});
+
+describe('a wound counts on the tick it happens', () => {
+  const EAST_AND_WEST: LayoutItem[] = [LANCE_EAST, { kind: 'lance', c: 5, r: 8, facing: 0 }];
+  const shooters = (w: World): number[] => w.events.flatMap((e) => (e.type === 'shot' ? [e.source] : []));
+  /** Both guns look at the same body along the same row. The eastern one is first in build order, so it reads first. */
+  const duel = (front: number, target: number): { w: World; east: Unit; west: Unit; near: Enemy } => {
+    const w = bench(EAST_AND_WEST);
+    ready(w);
+    const near = put(w, 560, 340, { shield: Math.PI, health: front });
+    const far = put(w, 500, 340, { shield: 0, health: target });
+    const [east, west] = w.units as [Unit, Unit];
+    east.barrel = Math.PI;
+    for (const u of [east, west]) u.gate = { ...u.gate, target: far.id };
+    return { w, east, west, near };
+  };
+
+  it('can make a waiting shot worthwhile, which is then fired at once', () => {
+    // 30 damage is too little against 130 health. The western shot leaves 30, and now it is enough.
+    const { w, east, west } = duel(30, 130);
+    step(w);
+    expect(shooters(w)).toEqual([west.id, east.id]);
+    expect(checkTick(w)).toEqual([]);
+    step(w);
+    expect(shooters(w)).toEqual([]);
+  });
+
+  it('can spoil a line that read as clear, and the indicator says so on the same tick', () => {
+    // A runner's worth of body in front is reason enough to fire, until another gun has nearly finished it.
+    const w = bench([LANCE_EAST, { kind: 'lance', c: 14, r: 14, facing: 6 }]);
+    ready(w);
+    const [a, b] = w.units as [Unit, Unit];
+    a.charge = 0;
+    a.barrel = Math.PI;
+    const front = put(w, 560, 340, { shield: Math.PI, health: 130 });
+    const back = put(w, 500, 340, { shield: 0 });
+    b.barrel = Math.atan2(front.y - b.y, front.x - b.x);
+    a.gate = { ...a.gate, target: back.id };
+    b.gate = { ...b.gate, target: front.id };
+    step(w);
+    expect(shooters(w)).toEqual([b.id]);
+    expect(front.health).toBe(30);
+    expect(w.events.flatMap((e) => (e.type === 'gate' && e.unit === a.id ? [[e.pass, e.path]] : []))).toEqual([[1, 'clear'], [2, 'shield']]);
+    expect(a.gate).toMatchObject({ charged: false, path: 'shield', reason: 'charging' });
+    expect(checkTick(w)).toEqual([]);
+  });
+
+  it('leaves no stale reading in the battle where version 2 left one', () => {
+    // Found by checking 200 random layouts. Lance 2 showed a clear line on tick 8784 after Lance 3 had spoiled it.
+    const layout: LayoutItem[] = [{ kind: 'lance', c: 13, r: 13, facing: 5 }, { kind: 'lance', c: 16, r: 5, facing: 7 }, { kind: 'lance', c: 16, r: 8, facing: 3 }];
+    const w = createWorld(buildSetup({ ...run, seed: 365993 }, layout));
+    while (w.outcome === 'running') {
+      step(w);
+      expect(checkTick(w)).toEqual([]);
+    }
+    expect(w.tick).toBeGreaterThan(8784);
   });
 });
 

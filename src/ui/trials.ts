@@ -6,10 +6,13 @@ import { capture, type EnemyView, type Frame, type UnitView } from '../sim/frame
 import { wrap } from '../sim/geometry';
 import { detach, toText } from '../sim/observe';
 import type { Recipe } from '../sim/recipe';
-import { changeProblem, describeChange, nameOf, runTrial, type Change, type Comparison, type Side, type Trial } from '../sim/trial';
-import { createWorld, type SimEvent } from '../sim/world';
+import { nameOf } from '../sim/roster';
+import { changeProblem, describeChange, runTrial, type Change, type Comparison, type Side, type Trial } from '../sim/trial';
+import { createWorld, type LayoutItem, type SimEvent } from '../sim/world';
 import { button, h, text, visible } from './dom';
 import { exportBox } from './export';
+import { createParting } from './parting';
+import { createTimeline } from './timeline';
 import { NAMES, explain, healthOf } from './words';
 
 /**
@@ -24,11 +27,15 @@ export interface TrialsHost {
   calm(): boolean;
   /** Something outside this view may need to redraw. */
   changed(): void;
+  /** Leave this view and make a starting arrangement the player's plan. */
+  adopt(layout: LayoutItem[], said: string): void;
 }
 
 type View = 'original' | 'both' | 'ghost';
 type Stage = 'choose' | 'running' | 'compare';
 const VIEWS: [View, string][] = [['original', 'Original'], ['both', 'Both'], ['ghost', 'Ghost']];
+/** The timeline shows this much of both runs, around the moment on screen. */
+const WINDOW = 20 * TICK_RATE;
 const seconds = (tick: number): string => (tick / TICK_RATE).toFixed(2);
 
 export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: TrialsHost) {
@@ -48,6 +55,8 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
   let view: View = 'both';
   /** Role of the machine or enemy being followed on both sides. */
   let followed: string | null = null;
+  /** The Lance on the timeline: the last one followed, or at first the one that was changed. */
+  let traced: string | null = null;
   let dirty = true;
 
   /* ---------- boards ---------- */
@@ -64,7 +73,7 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
 
   /* ---------- controls ---------- */
   const lanes = el('svg', { viewBox: '0 0 1000 24', preserveAspectRatio: 'none', class: 'lanes', 'aria-hidden': 'true' });
-  const lane = { original: el('path', { class: 'lane-original' }, lanes), ghost: el('path', { class: 'lane-ghost' }, lanes), marks: el('path', { class: 'lane-marks' }, lanes) };
+  const lane = { spans: el('path', { class: 'lane-spans' }, lanes), original: el('path', { class: 'lane-original' }, lanes), ghost: el('path', { class: 'lane-ghost' }, lanes), marks: el('path', { class: 'lane-marks' }, lanes) };
   const scrub = h('input', { type: 'range', step: 1, min: 0, 'aria-label': 'Both runs', id: 'trial-scrub' });
   scrub.addEventListener('input', () => seek(Number(scrub.value)));
   const clock = h('output', { class: 'clock' });
@@ -92,6 +101,15 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
     const c = trial!.comparison;
     return { name: `courtyard-ghost-${c.original.recipe.encounter}-${c.original.recipe.seed}-item${c.change.item}.json`, body: toText(detach(c)), note: 'It holds both recipes and this summary.' };
   });
+
+  const timeline = createTimeline((tick) => seek(tick));
+  const parting = createParting({
+    visit(tick, subject) { follow(subject); seek(tick); }, seek: (tick) => seek(tick), unfollow() { follow(null); refresh(); }, changed: () => refresh(),
+  });
+  function follow(subject: string | null): void {
+    followed = subject;
+    if (subject && trial && (trial.original.roster.kinds.get(subject) ?? trial.ghost.roster.kinds.get(subject)) === 'lance') traced = subject;
+  }
 
   /* ---------- choosing the one change ---------- */
   const change = (): Change | null => (item !== null && to ? { item, to } : null);
@@ -123,11 +141,12 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
       return refresh();
     }
     if (stage !== 'compare') return;
-    followed = null;
+    let found: string | null = null;
     for (const side of view === 'ghost' ? [trial!.ghost] : view === 'original' ? [trial!.original] : [trial!.original, trial!.ghost]) {
       const hit = pick(frameOf(side, cursor), p.x, p.y);
-      followed ??= side.roster.key((hit.unit ?? hit.foe)?.id ?? null);
+      found ??= side.roster.key((hit.unit ?? hit.foe)?.id ?? null);
     }
+    follow(found);
     refresh();
   }
   solid.svg.addEventListener('click', tapped);
@@ -163,7 +182,10 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
     stage = 'compare';
     view = 'both';
     followed = null;
+    const lances = [...result.original.roster.kinds].flatMap(([key, kind]) => (kind === 'lance' ? [key] : []));
+    traced = lances.find((key) => key === `start-${result.comparison.change.item}`) ?? lances[0] ?? null;
     apart = onlyInGhost(result);
+    parting.show(result);
     saved.clear();
     cursor = result.comparison.bookmarks[0]?.tick ?? 0;
     drawLanes();
@@ -229,8 +251,20 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
     show(spectral.svg, view === 'both');
     if (view === 'both') drawApart(original, ghost);
     scrub.value = String(Math.floor(cursor + 1e-9));
-    text(clock, `${seconds(Math.floor(cursor + 1e-9))} s`);
+    const tick = Math.floor(cursor + 1e-9);
+    text(clock, `${seconds(tick)} s`);
+    // A run that is over rests on its last frame, and the picture should not pass for the present.
+    const over = [original, ghost].find((side) => tick > side.end);
+    const rests = over && (view === 'both' || (view === 'ghost') === (over === ghost));
+    text(tag, rests ? `${over === ghost ? 'Ghost' : 'Original'} ended at ${seconds(over.end)} s${view === 'both' ? `, the ${over === ghost ? 'original' : 'ghost'} plays on` : ''}` : TAGS[view]);
     say();
+    parting.paint(tick, playing, followed);
+    timeline.show(!!traced);
+    if (traced) {
+      const from = Math.max(0, Math.min(tick - WINDOW / 2, end() - WINDOW));
+      const series = ([['Original', original], ['Ghost', ghost]] as const).map(([name, side]) => ({ name, frames: side.frames, unit: side.roster.id(traced) }));
+      timeline.draw({ title: nameOf(original.roster.kinds.has(traced) ? original.roster : ghost.roster, traced), series, from, to: Math.min(end(), from + WINDOW), cursor: tick });
+    }
   }
 
   /** The overlay shows the ghost only where it differs, so one glance finds what has changed. */
@@ -275,6 +309,8 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
   function drawLanes(): void {
     const x = (t: number): string => ((t / Math.max(1, end())) * 1000).toFixed(1);
     const shots = (side: Side, y: string): string => side.events.map((e) => (e.type === 'shot' && e.weapon === 'lance' ? `M${x(e.tick)} ${y}` : '')).join('');
+    // Each run's own length, so that one which stopped early looks shorter.
+    set(lane.spans, { d: `M0 4.5H${x(trial!.original.end)}M0 19.5H${x(trial!.ghost.end)}` });
     set(lane.original, { d: shots(trial!.original, '1v8') });
     set(lane.ghost, { d: shots(trial!.ghost, '15v8') });
     set(lane.marks, { d: trial!.comparison.bookmarks.map((b) => `M${x(b.tick)} 0v24`).join('') });
@@ -283,9 +319,10 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
 
   /* ---------- words ---------- */
   function say(): void {
-    const { original, ghost, comparison } = trial!;
+    const { original, ghost } = trial!;
     if (followed) {
       const tell = (side: Side): string => {
+        if (cursor > side.end) return 'This run is over.';
         const f = frameOf(side, cursor);
         const id = side.roster.id(followed);
         const u = f.units.find((x) => x.id === id);
@@ -295,8 +332,8 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
       text(title, sentence(nameOf(original.roster.kinds.has(followed) ? original.roster : ghost.roster, followed)));
       return text(line, `Original: ${tell(original)} Ghost: ${tell(ghost)}`);
     }
-    const near = comparison.bookmarks.find((b) => b.tick === Math.floor(cursor + 1e-9));
-    text(title, near ? `${BOOKMARK_NAMES[near.kind]} differs` : 'Two versions, one clock');
+    const near = parting.remarkOn(Math.floor(cursor + 1e-9));
+    text(title, near?.title ?? 'Two versions, one clock');
     text(line, near ? near.text : 'Tap a machine or an enemy to follow it in both.');
   }
 
@@ -321,7 +358,7 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
     for (const x of views) x.b.setAttribute('aria-pressed', String(x.v === view));
     for (const x of speeds) x.b.setAttribute('aria-pressed', String(x.v === speed));
     tag.className = `tag ${comparing ? view : 'original'}`;
-    text(tag, comparing ? { original: 'Original', both: 'Original, with the ghost where it differs', ghost: 'Ghost' }[view] : 'Starting arrangement');
+    if (!comparing) text(tag, 'Starting arrangement');
     const key = stage === 'compare' ? trial : `${stage}`;
     if (key !== shownPanel) {
       shownPanel = key;
@@ -342,33 +379,58 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
   }
 
   function results(c: Comparison): HTMLElement[] {
-    const { original: { summary: a }, ghost: { summary: b, refusedOrders } } = c;
+    const { original: { summary: a }, ghost: { summary: b, refusedOrders }, common } = c;
     const result = (s: typeof a): string => (s.outcome === 'won' ? s.leaks ? 'Held' : 'No breach' : s.outcome === 'lost' ? 'Exit fell' : 'Unfinished');
-    const heavy = (s: typeof a): number => Math.round(s.guns.filter((g) => g.kind === 'lance').reduce((t, g) => t + g.damage, 0));
     const row = (label: string, x: string | number, y: string | number): HTMLElement =>
       h('tr', { class: x === y ? 'same' : 'differs' }, h('th', { scope: 'row' }, label), h('td', {}, String(x)), h('td', {}, String(y)));
+    const count = (label: string, of: (t: Comparison['common']['original']) => number): HTMLElement => row(label, Math.round(of(common.original)), Math.round(of(common.ghost)));
+    const band = (title: string, note: string): HTMLElement => h('tr', { class: 'band' }, h('th', { scope: 'rowgroup', colspan: 3 }, title, h('small', {}, note)));
+    const span = `${seconds(common.tick)} s`;
     const out: HTMLElement[] = [h('p', { class: 'change' }, `${c.change.text}.`)];
     if (!c.compatible) out.push(h('p', { class: 'warn', role: 'alert' }, 'Not comparable with the recording. ', ...c.problems.map((p) => `${p} `), 'Both versions below were computed by this build, so the original here is not the run that was recorded.'));
     else for (const p of c.problems) out.push(h('p', { class: 'warn', role: 'alert' }, p));
     out.push(
       h('table', { class: 'versus' }, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, 'Original'), h('th', { scope: 'col', class: 'ghostly' }, 'Ghost')),
-        row('Result', result(a), result(b)), row('Stopped', a.kills, b.kills), row('Got through', a.leaks, b.leaks),
-        row('Shots', a.shots, b.shots), row('Damage', Math.round(a.damage), Math.round(b.damage)), row('by Lances', heavy(a), heavy(b)), row('Ended', `${seconds(a.tick)} s`, `${seconds(b.tick)} s`)),
-      h('h3', {}, 'Where they part'),
-      h('p', { class: 'fine' }, c.bookmarks.length ? 'The first lasting difference of each kind. It shows where the runs differ, not that it decided the result.' : 'No lasting difference in any target, shield, shot, impact or fate.'),
-      h('div', { class: 'shots' }, ...c.bookmarks.map((b) => {
-        const row = button('', 'bookmark', () => { followed = b.subject; seek(b.tick); }, 'button log bookmark');
-        row.append(h('strong', {}, `${seconds(b.tick)} s · ${BOOKMARK_NAMES[b.kind]}`), h('span', {}, b.text));
-        return row;
-      })));
+        h('tbody', { class: 'whole' },
+          band('Whole run', common.endedFirst ? 'Each to its own end, so the longer one had more time to add up.' : `Both ended at ${span}.`),
+          row('Result', result(a), result(b)), row('Ended', `${seconds(a.tick)} s`, `${seconds(b.tick)} s`), row('Stopped', a.kills, b.kills), row('Got through', a.leaks, b.leaks)),
+        h('tbody', { class: 'common' },
+          band(common.endedFirst ? `The same ${span}` : 'Along the way', common.endedFirst ? `Up to where the ${common.endedFirst} ended.` : 'The same stretch of time for both.'),
+          ...(common.endedFirst ? [count('Stopped', (t) => t.kills), count('Got through', (t) => t.leaks)] : []),
+          count('Shots', (t) => t.shots), count('Damage', (t) => t.damage), count('by Lances', (t) => t.lanceDamage))),
+      h('div', { class: 'row' }, button('Use this arrangement', 'trial-adopt', () => adopt(), 'button primary'), button('Change something else', 'trial-again', () => choose())),
+      h('p', { class: 'fine', id: 'adopt-note' }, adoption().before),
+      timeline.root, parting.root);
     if (c.fates.length) {
-      out.push(h('h3', {}, 'Different ends'), h('ul', {}, ...c.fates.slice(0, 8).map((f) =>
+      const ends = c.fates.filter((f) => !f.later);
+      const later = c.fates.length - ends.length;
+      out.push(h('h3', {}, 'Different ends'), h('ul', {}, ...ends.slice(0, 8).map((f) =>
         h('li', {}, `${f.kind === 'carrier' ? 'Carrier' : 'Runner'} no. ${f.enemy.split('-')[1]}: ${FATES[f.original.fate]}, ghost ${FATES[f.ghost.fate]}.`)),
-      ...(c.fates.length > 8 ? [h('li', {}, `And ${c.fates.length - 8} more, listed in the export.`)] : [])));
+      ...(ends.length > 8 ? [h('li', {}, `And ${ends.length - 8} more, listed in the export.`)] : []),
+      ...(later ? [h('li', { class: 'fine' }, `${later} still standing when the ${common.endedFirst ?? 'shorter run'} ended. Only the longer run saw what became of ${later === 1 ? 'it' : 'them'}.`)] : [])));
     }
     if (refusedOrders.length) out.push(h('p', { class: 'warn' }, `The ghost could not follow ${refusedOrders.length} of your later orders: ${refusedOrders.slice(0, 3).map((r) => `order ${r.order}, ${r.problem.toLowerCase()}`).join('; ')}.`));
-    out.push(h('h3', {}, 'Keep it'), saved.root, h('div', { class: 'row again' }, button('Change something else', 'trial-again', () => choose())));
+    out.push(h('h3', {}, 'Keep it'), saved.root);
     return out;
+  }
+
+  /* ---------- keeping the ghost's arrangement ---------- */
+  /**
+   * A plan is where machines start. Orders belong to a run, so adopting takes the ghost's first tick and leaves
+   * them behind, and says so before and after.
+   */
+  function adoption(): { before: string; after: string } {
+    const { orders: { length: n }, tick: ran } = base!;
+    const repeated = n - trial!.comparison.ghost.refusedOrders.length;
+    const one = n === 1;
+    const here = repeated === n ? `the ghost repeated ${one ? 'it' : 'them'} here` : repeated ? `the ghost repeated ${repeated} of them here` : `the ghost could not repeat ${one ? 'it' : 'them'}`;
+    return {
+      before: `Makes the ghost's start your plan, against the same enemies.${ran ? ' This leaves your run.' : ''}${n ? ` Its ${one ? 'one order is' : `${n} orders are`} not part of a plan: ${here}, ${repeated ? 'but' : 'and'} a new run will not. Export first to keep ${one ? 'it' : 'them'}.` : ''} Undo brings the old plan back.`,
+      after: `${n ? `Ghost's start adopted. Your ${one ? 'one order was' : `${n} orders were`} left behind.` : 'The ghost\'s start is now your plan.'} Undo goes back.`,
+    };
+  }
+  function adopt(): void {
+    if (stage === 'compare') host.adopt(trial!.comparison.ghost.recipe.layout.map((i) => ({ ...i })), adoption().after);
   }
 
   /* ---------- opening and closing ---------- */
@@ -409,7 +471,7 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
   };
 }
 
-const BOOKMARK_NAMES: Record<Comparison['bookmarks'][number]['kind'], string> = { target: 'Target', focus: 'Shield', shot: 'Shot', impact: 'Impact', fate: 'Fate' };
+const TAGS: Record<View, string> = { original: 'Original', both: 'Original, with the ghost where it differs', ghost: 'Ghost' };
 const FATES = { killed: 'stopped', leaked: 'got through', standing: 'still standing at the end' };
 const sentence = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 

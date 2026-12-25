@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS, buildSetup, type RunConfig } from '../src/scenarios';
+import { CONFIG_HASH, SIM_VERSION } from '../src/sim/config';
 import { capture, worldDigest } from '../src/sim/frame';
 import { checkTick } from '../src/sim/invariants';
-import { describeFrame, explainEntity, toText } from '../src/sim/observe';
+import { describeFrame, explainEntity, gateLanes, toText, type Span } from '../src/sim/observe';
 import { parseRecipe, runRecipe } from '../src/sim/recipe';
 import { Recorder, checkQuery } from '../src/sim/recorder';
 import { Tally } from '../src/sim/summary';
@@ -12,7 +13,10 @@ const layoutOf = (id: string): LayoutItem[] => PRESETS.find((p) => p.id === id)!
 const CHALLENGE: RunConfig = { encounter: 'challenge', seed: 1, assault: 0, rho: 0 };
 const start = (preset = 'flank', run = CHALLENGE): World => createWorld(buildSetup(run, layoutOf(preset)));
 
-/** Recorded with build 88cfb14, before events carried labels and before any diagnostics existed. */
+/**
+ * Recorded with build 88cfb14, before events carried labels and before any diagnostics existed. That was
+ * simulation version 2. No wound changes another gun's mind in these battles, so version 3 plays them the same.
+ */
 const BEFORE: { run: RunConfig; preset: string; tick: number; kills: number; leaks: number; digest: string }[] = [
   { run: { encounter: 'challenge', seed: 1, assault: 0, rho: 0 }, preset: 'flank', tick: 10654, kills: 26, leaks: 1, digest: '8de9a7220c11' },
   { run: { encounter: 'challenge', seed: 7, assault: 0, rho: 0 }, preset: 'flank', tick: 10394, kills: 27, leaks: 0, digest: 'b3ade8da21a6' },
@@ -32,8 +36,10 @@ describe('diagnostics leave the game alone', () => {
     }
   });
 
-  it('still verifies a recipe exported by that build', () => {
-    const { recipe, warning } = parseRecipe(OLD_RECIPE);
+  it('refuses a recipe from the older rules by name, although this battle never meets the changed one', () => {
+    expect(() => parseRecipe(OLD_RECIPE)).toThrow('This recipe is for simulation version 2; this build runs version 3.');
+    const restated = { ...JSON.parse(OLD_RECIPE), version: SIM_VERSION, config: CONFIG_HASH };
+    const { recipe, warning } = parseRecipe(JSON.stringify(restated));
     expect(warning).toBeNull();
     expect(recipe.orders).toHaveLength(2);
     expect(runRecipe(recipe).exact).toBe(true);
@@ -260,24 +266,39 @@ describe('the invariant report', () => {
     }
   });
 
-  it('notices tampering, and the one opening the rules are known to notice a tick late', () => {
+  it('notices tampering', () => {
     const w = start();
     while (w.units[3]!.gate.path !== 'shield') step(w);
     w.units[3]!.gate = { ...w.units[3]!.gate, block: null };
     expect(checkTick(w).map((v) => v.rule)).toContain('obstruction-marker');
+  });
+});
 
-    // Guns look again after a kill, not after a wound. A wound can lower what counts as a worthwhile shot.
-    const late = bench([LANCE_EAST, { kind: 'lance', c: 5, r: 8, facing: 0 }]);
-    const [a, b] = late.units as [World['units'][0], World['units'][0]];
-    put(late, 560, 340, { shield: Math.PI, health: 30 });
-    const target = put(late, 500, 340, { shield: 0, health: 130 });
-    a.barrel = Math.PI;
-    for (const u of [a, b]) u.gate = { ...u.gate, target: target.id };
-    step(late);
-    expect(late.events.flatMap((e) => (e.type === 'shot' ? [e.source] : []))).toEqual([b.id]);
-    expect(checkTick(late)).toMatchObject([{ unit: a.id, rule: 'eligible-but-unfired' }]);
-    step(late);
-    expect(late.events.flatMap((e) => (e.type === 'shot' ? [e.source] : []))).toEqual([a.id]);
+describe('the timeline', () => {
+  it('folds the recorded gates into spans, and a shot stands where all of them hold', () => {
+    const w = start('sameside');
+    const frames = [capture(w)];
+    while (w.outcome === 'running') {
+      step(w);
+      frames.push(capture(w));
+    }
+    // Begin in the middle, as the page does once early frames have been dropped.
+    const [from, to] = [1200, 4000];
+    const kept = frames.slice(1000);
+    for (const id of [3, 4]) {
+      const lanes = gateLanes(kept, id, from, to);
+      const on = (spans: Span[], t: number): boolean => spans.some(([a, b]) => a <= t && t < b);
+      for (let t = from; t <= to; t++) {
+        const { gate } = frames[t]!.units.find((u) => u.id === id)!;
+        expect([on(lanes.charged, t), on(lanes.clear, t), on(lanes.armor, t), on(lanes.aligned, t), lanes.fired.includes(t)])
+          .toEqual([gate.charged, gate.path === 'clear', gate.path === 'shield', gate.aligned, gate.fired]);
+        expect(lanes.fired.includes(t)).toBe(on(lanes.charged, t) && on(lanes.clear, t) && on(lanes.aligned, t));
+      }
+      expect(lanes.fired).toEqual(frames.flatMap((f) => (f.tick >= from && f.tick <= to && f.events.some((e) => e.type === 'shot' && e.source === id) ? [f.tick] : [])));
+      expect(lanes.fired.length).toBeGreaterThan(0);
+      for (const spans of [lanes.charged, lanes.clear, lanes.armor, lanes.aligned]) spans.forEach(([a], i) => i && expect(a).toBeGreaterThan(spans[i - 1]![1])); // no needless seams
+    }
+    expect(gateLanes(kept, 99, from, to)).toEqual({ charged: [], clear: [], armor: [], aligned: [], fired: [] });
   });
 });
 

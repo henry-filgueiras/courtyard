@@ -11,7 +11,7 @@ Enemies walk north. You arrange machines, and they aim and fire by themselves. R
 Press Start on the default layout. Both Lances charge, show a coral palm, and wait. When the Rattlers open up, the plate swings west, the palm vanishes and a Lance fires. Then:
 
 1. Pick **Same side (a lesson)** from the layout menu. The same four machines lose.
-2. Press **Ghost** there. Tap the upper Lance, tap the cell three to the right of the top right pillar, and run both. The ghost holds.
+2. Press **Ghost** there. Tap the upper Lance, tap the cell three to the right of the top right pillar, and run both. The ghost holds. **Use this arrangement** makes it your plan, and Undo takes it back.
 3. Back on **Open flank**, one breach gets through. A single two-cell move fixes it.
 
 ## Controls
@@ -20,7 +20,7 @@ Press Start on the default layout. Both Lances charge, show a coral palm, and wa
 - Tap a placed machine to see why it is waiting, or to move, turn or remove it. Dragging works too.
 - During combat, a move takes simulated time and the machine is offline until it lands.
 - The timeline scrubs the last 20 seconds or so. Step moves one tick (1/120 s).
-- **Inspect** explains the selected machine, **Ghost** replays your run with one machine starting somewhere else, **Lab** is the probability experiment, and **Run** exports and imports reproducible recipes and diagnostic bundles.
+- **Inspect** explains the selected machine, with a timeline of what a Lance was waiting for. **Ghost** replays your run with one machine starting somewhere else, **Lab** is the probability experiment, and **Run** exports and imports reproducible recipes and diagnostic bundles.
 
 Links accept `?seed=42`, `?preset=flank|sameside|empty`, `?encounter=challenge|sandbox|assault` and `?debug=1`.
 

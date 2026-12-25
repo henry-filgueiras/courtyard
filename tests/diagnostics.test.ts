@@ -37,7 +37,7 @@ describe('diagnostics leave the game alone', () => {
   });
 
   it('refuses a recipe from the older rules by name, although this battle never meets the changed one', () => {
-    expect(() => parseRecipe(OLD_RECIPE)).toThrow('This recipe is for simulation version 2; this build runs version 3.');
+    expect(() => parseRecipe(OLD_RECIPE)).toThrow('This recipe is for simulation version 2; this build runs version 4.');
     const restated = { ...JSON.parse(OLD_RECIPE), version: SIM_VERSION, config: CONFIG_HASH };
     const { recipe, warning } = parseRecipe(JSON.stringify(restated));
     expect(warning).toBeNull();
@@ -298,7 +298,7 @@ describe('the timeline', () => {
       expect(lanes.fired.length).toBeGreaterThan(0);
       for (const spans of [lanes.charged, lanes.clear, lanes.armor, lanes.aligned]) spans.forEach(([a], i) => i && expect(a).toBeGreaterThan(spans[i - 1]![1])); // no needless seams
     }
-    expect(gateLanes(kept, 99, from, to)).toEqual({ charged: [], clear: [], armor: [], aligned: [], fired: [] });
+    expect(gateLanes(kept, 99, from, to)).toEqual({ charged: [], clear: [], armor: [], aligned: [], dragged: [], fired: [] });
   });
 });
 
@@ -337,7 +337,7 @@ function bench(layout: LayoutItem[]): World {
   return w;
 }
 function put(w: World, x: number, y: number, over: Partial<Enemy>): Enemy {
-  const e: Enemy = { id: w.nextId++, kind: 'carrier', x, y, px: x, py: y, heading: -Math.PI / 2, lane: 0, health: 210, maxHealth: 210, speed: 0, shield: 0, threats: [], focus: null, ...over };
+  const e: Enemy = { id: w.nextId++, kind: 'carrier', x, y, px: x, py: y, heading: -Math.PI / 2, lane: 0, health: 210, maxHealth: 210, speed: 0, shield: 0, threats: [], focus: null, motion: { move: 1, turn: 1, owed: 0, sources: [] }, ...over };
   w.enemies.push(e);
   return e;
 }

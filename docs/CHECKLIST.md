@@ -16,6 +16,9 @@
 - [x] Exact-tick divergence view beside the lasting bookmarks
 - [x] Whole-run totals kept apart from totals over the shared time
 - [x] Lance timeline, in Inspect and in Ghost Trials (a prototype: Lances only, last 20 seconds or so)
+- [x] Drag Well: one shared calculation, recorded evidence, inspector, probe, Ghost Trials (`SIM_VERSION` 4)
+- [x] Three Field Studies, each with its own saved plan and undo; claims in them are tested on several seeds
+- [x] Version 3 recipes and comparisons still open and reproduce
 - [ ] Physical iPad pass (needs a person with an iPad)
 
-Deliberately not built: spotter, economy tree, sound, service worker.
+Deliberately not built: well upgrades, new enemies, unlocks, spotter, economy tree, sound, service worker.

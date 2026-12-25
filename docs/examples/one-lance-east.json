@@ -1,9 +1,9 @@
 {
  "format": "courtyard-comparison",
  "version": 1,
- "build": "5dd5b59+",
- "simulation": 3,
- "config": "602bd620b09b",
+ "build": "3c3c066+",
+ "simulation": 4,
+ "config": "1b4fcb42d5df",
  "compatible": true,
  "problems": [],
  "reproduced": null,
@@ -25,9 +25,9 @@
  "original": {
   "recipe": {
    "format": "courtyard-run",
-   "version": 3,
-   "config": "602bd620b09b",
-   "build": "5dd5b59+",
+   "version": 4,
+   "config": "1b4fcb42d5df",
+   "build": "3c3c066+",
    "encounter": "challenge",
    "seed": 1,
    "assault": 0,
@@ -74,6 +74,7 @@
       "together": {"charged+target":31,"target":1322,"aligned":72,"none":189,"charged":2625,"charged+aligned":4}
      },
      "targets": {"acquired":2,"switched":1,"forced":0,"released":2},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":864,"ready":864,"heldByArmor":null,"clearLine":864,"shot":877,"damage":null}
     },
     {
@@ -91,6 +92,7 @@
       "together": {"charged+target":20,"target":1254,"aligned":65,"none":194,"charged":2705,"charged+aligned":5}
      },
      "targets": {"acquired":2,"switched":1,"forced":0,"released":2},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":994,"ready":994,"heldByArmor":null,"clearLine":994,"shot":1011,"damage":null}
     },
     {
@@ -108,6 +110,7 @@
       "together": {"charged+target":239,"target":703,"path+aligned":136,"path":2872,"aligned":53,"none":1,"charged+path+aligned":17,"charged+path":222}
      },
      "targets": {"acquired":1,"switched":6,"forced":2,"released":1},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":864,"ready":864,"heldByArmor":864,"clearLine":2444,"shot":2587,"damage":2587}
     },
     {
@@ -125,17 +128,19 @@
       "together": {"charged+target":204,"charged+path+aligned":57,"path+aligned":157,"path":2749,"target":520,"aligned":98,"none":2,"charged+path":435,"charged+aligned":10,"charged":11}
      },
      "targets": {"acquired":3,"switched":8,"forced":2,"released":2},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":205,"ready":240,"heldByArmor":240,"clearLine":882,"shot":2498,"damage":2498}
     }
-   ]
+   ],
+   "wells": []
   }
  },
  "ghost": {
   "recipe": {
    "format": "courtyard-run",
-   "version": 3,
-   "config": "602bd620b09b",
-   "build": "5dd5b59+",
+   "version": 4,
+   "config": "1b4fcb42d5df",
+   "build": "3c3c066+",
    "encounter": "challenge",
    "seed": 1,
    "assault": 0,
@@ -180,6 +185,7 @@
       "together": {"charged+target":105,"target":4229,"aligned":246,"none":426,"charged":5792,"charged+aligned":81}
      },
      "targets": {"acquired":11,"switched":15,"forced":9,"released":11},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":864,"ready":864,"heldByArmor":null,"clearLine":864,"shot":877,"damage":2421}
     },
     {
@@ -197,6 +203,7 @@
       "together": {"charged+target":69,"target":5413,"aligned":142,"none":354,"charged":4850,"charged+aligned":51}
      },
      "targets": {"acquired":8,"switched":10,"forced":6,"released":8},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":994,"ready":994,"heldByArmor":null,"clearLine":994,"shot":1011,"damage":8405}
     },
     {
@@ -214,6 +221,7 @@
       "together": {"charged+target":1589,"target":3091,"path+aligned":282,"aligned":181,"none":29,"charged":3666,"path":365,"charged+path":1353,"charged+path+aligned":144,"charged+aligned":179}
      },
      "targets": {"acquired":14,"switched":17,"forced":3,"released":13},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":778,"ready":778,"heldByArmor":778,"clearLine":932,"shot":1011,"damage":1011}
     },
     {
@@ -231,9 +239,11 @@
       "together": {"charged+target":1127,"charged+path+aligned":350,"path+aligned":484,"path":4551,"target":1038,"aligned":247,"none":18,"charged+path":1425,"charged+aligned":341,"charged":1298}
      },
      "targets": {"acquired":19,"switched":39,"forced":15,"released":19},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
      "first": {"target":205,"ready":240,"heldByArmor":240,"clearLine":882,"shot":2091,"damage":2091}
     }
-   ]
+   ],
+   "wells": []
   },
   "refusedOrders": []
  },

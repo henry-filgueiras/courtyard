@@ -8,7 +8,7 @@ export const CELL = 40;
 const deg = Math.PI / 180;
 
 export type WeaponKind = 'rattler' | 'lance';
-export type BuildKind = WeaponKind | 'barricade';
+export type BuildKind = WeaponKind | 'barricade' | 'well';
 export type EnemyKind = 'carrier' | 'runner';
 
 export interface WeaponSpec {
@@ -57,15 +57,18 @@ export const CONFIG = {
     switchFactor: 1.3,
     floor: 1,
   },
+  /** Mechanical drag: a deployed well takes this share of speed from everything that moves or turns inside its circle. */
+  well: { radius: 110, strength: 0.6 },
   /** Optional mechanic: damage left over after a kill carries on along the ray. Set false to remove. */
   overpenetration: true,
-  prices: { rattler: 50, lance: 100, barricade: 10 } as Record<BuildKind, number>,
+  prices: { rattler: 50, lance: 100, barricade: 10, well: 50 } as Record<BuildKind, number>,
   relocate: { speed: 85, deploy: 0.8 },
-  build: { rattler: 2, lance: 3, barricade: 1.5 } as Record<BuildKind, number>,
+  build: { rattler: 2, lance: 3, barricade: 1.5, well: 2 } as Record<BuildKind, number>,
   laneJitter: 6,
 };
 
 export type Config = typeof CONFIG;
-/** 3: waiting guns look again after a wound as well as after a kill. */
-export const SIM_VERSION = 3;
+export const isWeapon = (kind: BuildKind): kind is WeaponKind => kind === 'rattler' || kind === 'lance';
+/** 4: adds the Drag Well. A battle without one plays as it did under version 3. */
+export const SIM_VERSION = 4;
 export const CONFIG_HASH = digest(JSON.stringify(CONFIG) + SIM_VERSION);

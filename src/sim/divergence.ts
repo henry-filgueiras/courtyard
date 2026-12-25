@@ -1,4 +1,4 @@
-import { TICK_RATE } from './config';
+import { TICK_RATE, isWeapon } from './config';
 import type { EnemyView, Frame, UnitView } from './frame';
 import { closedGates, type GateName } from './observe';
 import { nameOf, type Roster } from './roster';
@@ -56,14 +56,20 @@ export function splits(a: Track, b: Track, until: number): Split[] {
 /** A machine's false conditions, in the words of `waiting.together`: "charged+path", or "none" on a tick it fires. */
 const waitingOn = (g: Parameters<typeof closedGates>[0]): string => closedGates(g).join('+') || 'none';
 
-export function tracks(side: Side, type: 'target' | 'focus' | 'gate'): Map<string, Track> {
+/** Who slowed something, as keys: "start-3", or "start-3+start-5" where equal fields overlap. null = nobody. */
+const wells = (side: Side, sources: readonly number[]): string | null => sources.map((id) => side.roster.key(id)).join('+') || null;
+/** "is slowed by Drag Well 3". */
+export const slowedBy = (roster: Roster, keys: string | null): string =>
+  keys ? `is slowed by ${keys.split('+').map((k) => nameOf(roster, k)).join(' and ')}` : 'is not slowed';
+
+export function tracks(side: Side, type: 'target' | 'focus' | 'gate' | 'drag'): Map<string, Track> {
   const out = new Map<string, Track>();
   for (const e of side.events) {
     if (e.type !== type) continue;
-    const key = side.roster.key(e.type === 'focus' ? e.enemy : e.unit);
+    const key = side.roster.key(e.type === 'focus' ? e.enemy : e.type === 'drag' ? (e.unit ?? e.enemy)! : e.unit);
     const list = out.get(key) ?? [];
     out.set(key, list);
-    list.push([e.tick, e.type === 'gate' ? waitingOn(e) : side.roster.key(e.to)]);
+    list.push([e.tick, e.type === 'gate' ? waitingOn(e) : e.type === 'drag' ? wells(side, e.sources) : side.roster.key(e.to)]);
   }
   return out;
 }
@@ -100,7 +106,7 @@ export const goneAt = (side: Side, key: string): number => side.fates.find((f) =
 
 /* ---------- every disagreement, to the tick ---------- */
 
-export type DivergenceKind = 'target' | 'gate' | 'focus' | 'shot' | 'impact' | 'fate';
+export type DivergenceKind = 'target' | 'gate' | 'focus' | 'drag' | 'shot' | 'impact' | 'fate';
 
 export interface Divergence {
   kind: DivergenceKind;
@@ -120,10 +126,11 @@ export interface Divergence {
 export function divergences(a: Side, b: Side): Divergence[] {
   const last = commonEnd(a, b);
   const out: Divergence[] = [];
-  for (const kind of ['target', 'gate', 'focus'] as const) {
+  for (const kind of ['target', 'gate', 'focus', 'drag'] as const) {
     const [ta, tb] = [tracks(a, kind), tracks(b, kind)];
     for (const subject of new Set([...ta.keys(), ...tb.keys()])) {
-      const until = kind === 'focus' ? Math.min(last + 1, goneAt(a, subject), goneAt(b, subject)) : last + 1;
+      // Only enemies have an end; for a machine goneAt is never.
+      const until = kind === 'focus' || kind === 'drag' ? Math.min(last + 1, goneAt(a, subject), goneAt(b, subject)) : last + 1;
       for (const s of splits(ta.get(subject) ?? [], tb.get(subject) ?? [], until)) {
         out.push({ kind, tick: s.from, lasted: s.to === null ? null : s.to - s.from, subject, original: s.a, ghost: s.b, stops: s.stops });
       }
@@ -184,6 +191,7 @@ export function describeDivergence(d: Omit<Divergence, 'stops'>, a: Side, b: Sid
       case 'target': return v ? `aims at ${name(v)}` : 'has no target';
       case 'gate': return v === 'none' ? 'fires' : `is waiting (${waitingWords(v)})`;
       case 'focus': return v ? `turns its plate toward ${name(v)}` : 'is unprovoked';
+      case 'drag': return slowedBy(side.roster, v);
       case 'shot': return v ? `fires shot ${what} at tick ${tick} on ${name(rest[0]!)}` : 'has not fired that shot';
       case 'impact': {
         if (!v) return 'has that round still in flight';
@@ -207,7 +215,7 @@ export function landedOn(roster: Roster, result: string): string {
 
 export interface Difference {
   subject: string;
-  what: 'present' | 'cell' | 'state' | 'target' | 'charge' | 'barrel' | 'position' | 'health' | 'focus' | 'plate';
+  what: 'present' | 'cell' | 'state' | 'target' | 'charge' | 'barrel' | 'position' | 'health' | 'focus' | 'plate' | 'drag';
   original: string;
   ghost: string;
 }
@@ -225,11 +233,17 @@ export function differencesAt(a: Side, b: Side, tick: number): Difference[] {
       [list(fa).find((x) => x.id === a.roster.id(subject)), list(fb).find((x) => x.id === b.roster.id(subject))];
     const named = (side: Side, id: number | null, none: string): string => (id === null ? none : nameOf(side.roster, side.roster.key(id)));
 
+    const drag = (side: Side, x: UnitView | EnemyView): string => {
+      const keys = wells(side, x.motion.sources);
+      return keys ? keys.split('+').map((k) => nameOf(side.roster, k)).join(', ') : 'none';
+    };
+
     const [u, v] = find<UnitView>((f) => f.units);
     const [e, g] = find<EnemyView>((f) => f.enemies);
     if (u && v) {
       note('cell', `${u.c}, ${u.r}`, `${v.c}, ${v.r}`);
-      if (u.kind === 'barricade') continue;
+      note('drag', drag(a, u), drag(b, v));
+      if (!isWeapon(u.kind)) continue;
       note('state', waitingWords(waitingOn(u.gate)), waitingWords(waitingOn(v.gate)));
       note('target', named(a, u.gate.target, 'none'), named(b, v.gate.target, 'none'));
       const ticks = (x: UnitView): string => `${Math.round(x.charge * x.chargeSeconds * TICK_RATE)} of ${Math.round(x.chargeSeconds * TICK_RATE)}`;
@@ -238,6 +252,7 @@ export function differencesAt(a: Side, b: Side, tick: number): Difference[] {
     } else if (e && g) {
       number('health', e.health, g.health, '');
       note('focus', named(a, e.focus, 'none'), named(b, g.focus, 'none'));
+      note('drag', drag(a, e), drag(b, g));
       if (e.kind === 'carrier') number('plate', degrees(e.shield), degrees(g.shield), '°');
       if (e.x !== g.x || e.y !== g.y) {
         const [[x0, x1], [y0, y1]] = [apart(e.x, g.x, ''), apart(e.y, g.y, '')];

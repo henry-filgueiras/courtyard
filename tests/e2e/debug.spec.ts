@@ -26,7 +26,7 @@ test('the interface is absent unless asked for', async ({ page }) => {
 
 test('it answers questions about the present and the past, and keeps them apart', async ({ page }) => {
   await ready(page);
-  expect(await ask(page, 'about()')).toMatchObject({ ok: true, api: 1, simulation: 3, tickRate: 120, detail: 'every machine', clock: { mode: 'plan', liveTick: 0 } });
+  expect(await ask(page, 'about()')).toMatchObject({ ok: true, api: 1, simulation: 4, tickRate: 120, detail: 'every machine', clock: { mode: 'plan', liveTick: 0 } });
   await toFirstShot(page);
   const shot = (await ask(page, "events({ types: ['shot'], entityIds: [3, 4] })")).events[0];
   const live = await ask(page, 'snapshot()');
@@ -104,6 +104,8 @@ test('the diagnostic bundle downloads, stays selectable, and can be loaded back'
   // Another machine was not being watched, and the bundle says so and how to find out.
   await tapCell(page, 19, 3);
   await press(page, 'export-bundle-copy');
+  // Where the clipboard is refused, the page selects the text instead, a moment later. Typing before that would go astray.
+  await expect(page.locator('#export-bundle-message')).toContainText(/Copied|clipboard/);
   const other = JSON.parse(await area.inputValue());
   expect(other.selected).toMatchObject({ id: 3, decision: { status: 'unavailable', why: 'not-watched' } });
   expect(other.limitations.join(' ')).toContain(`--explain 3@${other.view.tick}`);

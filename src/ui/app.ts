@@ -2,14 +2,16 @@ import { sampleAssault } from '../random/conspirator';
 import { Board, EFFECT_TICKS, pick, type Ghost } from '../render/board';
 import { machine } from '../render/machines';
 import { el } from '../render/svg';
-import { ENCOUNTERS, PRESETS, buildSetup, spent, type EncounterId, type RunConfig } from '../scenarios';
-import { CONFIG, CONFIG_HASH, SIM_VERSION, TICK_RATE, type BuildKind } from '../sim/config';
+import { ENCOUNTERS, PRESETS, STUDIES, buildSetup, spent, type EncounterId, type RunConfig, type StudyId } from '../scenarios';
+import { CONFIG, CONFIG_HASH, SIM_VERSION, TICK_RATE, isWeapon, type BuildKind } from '../sim/config';
+import { dragAt } from '../sim/field';
 import { capture, type EnemyView, type Frame, type UnitView } from '../sim/frame';
-import { placementProblem } from '../sim/grid';
-import { gateStates } from '../sim/observe';
+import { centre, placementProblem } from '../sim/grid';
+import { gateStates, slowed } from '../sim/observe';
 import { MAX_RECIPE_BYTES, makeRecipe, parseRecipe, runRecipe, type Recipe } from '../sim/recipe';
 import { Recorder } from '../sim/recorder';
-import { createWorld, issue, orderProblem, step, type LayoutItem, type Order, type SimEvent, type World } from '../sim/world';
+import { Tally } from '../sim/summary';
+import { activeFields, createWorld, fieldOf, issue, orderProblem, step, type LayoutItem, type Order, type SimEvent, type World } from '../sim/world';
 import { createDiagnostics } from './diagnostics';
 import { button, h, text, visible } from './dom';
 import { copy, download, exportBox } from './export';
@@ -17,13 +19,14 @@ import { createLab } from './lab';
 import { load, save } from './storage';
 import { createTimeline } from './timeline';
 import { createTrials } from './trials';
-import { NAMES, explain, healthOf } from './words';
+import { NAMES, called, dragReport, explain, healthOf, listed } from './words';
 
 declare const __BUILD__: string;
 
 const KEEP = 20 * TICK_RATE;
 type PanelId = 'inspect' | 'ghost' | 'lab' | 'help' | 'run';
 type Tool = { kind: BuildKind; facing: number; from: number | null };
+type Plan = { layout: LayoutItem[]; undo: LayoutItem[][]; redo: LayoutItem[][] };
 
 const sameLayout = (a: readonly LayoutItem[], b: readonly LayoutItem[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 const seconds = (tick: number): string => (tick / TICK_RATE).toFixed(2);
@@ -43,9 +46,14 @@ export function startApp(host: HTMLElement): void {
     assault: 0,
     rho: saved.rho,
   };
-  let layout: LayoutItem[] = [...(presetParam?.layout ?? saved.layout ?? PRESETS[0]!.layout)];
-  const undo: LayoutItem[][] = [];
-  let redo: LayoutItem[][] = [];
+  /** Every Field Study keeps a plan of its own, with its own undo. All other encounters share one. */
+  const slot = (id: EncounterId): string => (ENCOUNTERS[id].study ? id : 'yard');
+  const fresh = (layout: LayoutItem[]): Plan => ({ layout: [...layout], undo: [], redo: [] });
+  const shelf = new Map<string, Plan>([
+    ['yard', fresh(presetParam?.layout ?? saved.layout ?? PRESETS[0]!.layout)],
+    ...STUDIES.map((id): [string, Plan] => [id, fresh(saved.studies[id] ?? ENCOUNTERS[id].study!.start)]),
+  ]);
+  let { layout, undo, redo } = shelf.get(slot(run.encounter))!;
   let rho = saved.rho;
   let tips = saved.tips;
 
@@ -53,6 +61,7 @@ export function startApp(host: HTMLElement): void {
   let mode: 'plan' | 'battle' = 'plan';
   let frames: Frame[] = [];
   let recorder = new Recorder();
+  let tally = new Tally();
   /** The recipe this run was loaded from, if it was recorded under other tuning. */
   let foreign: Recipe | null = null;
   /** Displayed time in ticks. Live play is simply the cursor pushing the head of the recording forward. */
@@ -76,7 +85,8 @@ export function startApp(host: HTMLElement): void {
 
   /* ---------- skeleton ---------- */
   const encounterSelect = h('select', { 'aria-label': 'Encounter', id: 'encounter' },
-    ...Object.values(ENCOUNTERS).map((e) => h('option', { value: e.id }, e.name)));
+    ...Object.values(ENCOUNTERS).filter((e) => !e.study).map((e) => h('option', { value: e.id }, e.name)),
+    h('optgroup', { label: 'Field Studies' }, ...STUDIES.map((id) => h('option', { value: id }, ENCOUNTERS[id].name))));
   const status = { integrity: h('strong'), left: h('strong'), budget: h('strong') };
   const integrityBox = h('span', { class: 'stat' }, 'Breaches left ', status.integrity);
   const panelButtons = (['inspect', 'ghost', 'lab', 'help', 'run'] as PanelId[]).map((id) =>
@@ -97,8 +107,11 @@ export function startApp(host: HTMLElement): void {
   const undoButton = button('Undo', 'undo', () => travel(undo, redo), 'button quiet');
   const redoButton = button('Redo', 'redo', () => travel(redo, undo), 'button quiet');
   const hint = h('p', { class: 'hint' });
-  const planStrip = h('div', { class: 'strip' }, layoutSelect, undoButton, redoButton,
-    button('Default', 'default-layout', () => edit([...PRESETS[0]!.layout]), 'button quiet', 'Restore the default layout'), hint);
+  const studyTabs = STUDIES.map((id, i) => ({ id, b: button(String(i + 1), id, () => go(id), 'button seg', `Field Study ${ENCOUNTERS[id].name}`) }));
+  const studyNav = h('div', { class: 'segs', role: 'group', 'aria-label': 'Field Studies' }, ...studyTabs.map((s) => s.b));
+  const restore = button('Default', 'default-layout', () => edit([...(ENCOUNTERS[run.encounter].study?.start ?? PRESETS[0]!.layout)]), 'button quiet', 'Restore the opening layout');
+  const studies = button('Field Studies', 'studies', () => go(STUDIES[0]!), 'button');
+  const planStrip = h('div', { class: 'strip' }, layoutSelect, studyNav, undoButton, redoButton, restore, studies, hint);
 
   const scrub = h('input', { type: 'range', step: 1, 'aria-label': 'Recent combat', id: 'scrub' });
   const marks = el('svg', { viewBox: '0 0 1000 10', preserveAspectRatio: 'none', class: 'marks', 'aria-hidden': 'true' });
@@ -141,7 +154,26 @@ export function startApp(host: HTMLElement): void {
   host.append(header, h('div', { class: 'middle' }, stage, aside), planStrip, battleStrip, dock);
 
   /* ---------- planning ---------- */
-  const persist = (): void => save({ layout, encounter: run.encounter, rho, tips });
+  const persist = (): void => {
+    shelf.set(slot(run.encounter), { layout, undo, redo });
+    save({ layout: shelf.get('yard')!.layout, studies: Object.fromEntries(STUDIES.map((id) => [id, shelf.get(id)!.layout])), encounter: run.encounter, rho, tips });
+  };
+
+  /** Changes the encounter, and with it the plan on the table. */
+  function enter(id: EncounterId): void {
+    shelf.set(slot(run.encounter), { layout, undo, redo });
+    run.encounter = id;
+    ({ layout, undo, redo } = shelf.get(slot(id))!);
+  }
+
+  function go(id: EncounterId): void {
+    if (panel === 'ghost') openPanel(null);
+    enter(id);
+    run.assault = 0;
+    run.rho = rho;
+    toPlan();
+    persist();
+  }
 
   function toPlan(): void {
     mode = 'plan';
@@ -163,6 +195,8 @@ export function startApp(host: HTMLElement): void {
     world = createWorld(buildSetup(run, layout));
     recorder = new Recorder();
     recorder.observe(world);
+    tally = new Tally();
+    tally.observe(world);
     foreign = null;
     frames = [capture(world)];
     cursor = 0;
@@ -233,6 +267,19 @@ export function startApp(host: HTMLElement): void {
     refresh();
   }
 
+  /** Who would share a field, asked of the same calculation that will slow them. Worth knowing before it is paid for. */
+  function sharing({ kind, c, r, from }: Ghost): string {
+    const others = head().units.filter((u) => u.id !== from);
+    const [x, y] = [centre(c), centre(r)];
+    if (kind === 'well') {
+      const field = [fieldOf(CONFIG, { id: 0, x, y })];
+      const caught = others.filter((u) => isWeapon(u.kind) && dragAt(field, u.x, u.y).sources.length);
+      return caught.length ? `${listed(caught.map(called))} would turn slowly too. ` : '';
+    }
+    const { sources } = dragAt(activeFields(CONFIG, others), x, y);
+    return isWeapon(kind) && sources.length ? `Inside Drag Well ${listed(sources.map(String))}, so it would turn slowly. ` : '';
+  }
+
   function commit(): void {
     if (!tool || !ghost) return;
     const { c, r } = ghost;
@@ -245,6 +292,7 @@ export function startApp(host: HTMLElement): void {
     } else {
       issue(world, orderFor(t, c, r));
       recorder.observe(world);
+      tally.observe(world);
       // The order happened between ticks: the current frame is re-taken, not a new one added.
       frames[frames.length - 1] = capture(world);
     }
@@ -308,6 +356,7 @@ export function startApp(host: HTMLElement): void {
     recorder.watch = debug ? 'all' : selected;
     step(world, recorder);
     recorder.observe(world);
+    tally.observe(world);
     frames.push(capture(world));
     if (frames.length > KEEP * 1.25) frames.splice(0, frames.length - KEEP);
   }
@@ -415,8 +464,8 @@ export function startApp(host: HTMLElement): void {
     let line = ENCOUNTERS[run.encounter].blurb;
     if (tool) {
       title = tool.from === null ? `${NAMES[tool.kind]} · ${CONFIG.prices[tool.kind]}` : `Move ${NAMES[tool.kind]}`;
-      line = ghost ? ghost.problem ?? (mode === 'battle' ? 'Takes time to arrive. Confirm?' : 'Tap again or confirm.') : 'Tap a cell.';
-    } else if (u) [title, line] = [NAMES[u.kind], explain(u, mode === 'plan')];
+      line = ghost ? ghost.problem ?? sharing(ghost) + (mode === 'battle' ? 'Takes time to arrive. Confirm?' : 'Tap again or confirm.') : 'Tap a cell.';
+    } else if (u) [title, line] = [NAMES[u.kind], explain(u, mode === 'plan', at)];
     else if (e) [title, line] = [e.kind === 'carrier' ? 'Shield carrier' : 'Runner', healthOf(e)];
     else if (mode === 'battle' && !live()) [title, line] = ['Replay', `${((head().tick - at.tick) / TICK_RATE).toFixed(1)} s before the latest moment.`];
     else if (mode === 'battle' && run.encounter === 'assault') {
@@ -446,10 +495,16 @@ export function startApp(host: HTMLElement): void {
     visible(resume, asleep);
     undoButton.disabled = !undo.length;
     redoButton.disabled = !redo.length;
+    const { study } = ENCOUNTERS[run.encounter];
+    visible(layoutSelect, !study);
+    visible(studies, !study);
+    visible(studyNav, !!study);
+    for (const s of studyTabs) s.b.setAttribute('aria-pressed', String(s.id === run.encounter));
+    text(restore, study ? 'Start over' : 'Default');
     const preset = PRESETS.find((p) => sameLayout(p.layout, layout));
     layoutSelect.replaceChildren(...PRESETS.map((p) => h('option', { value: p.id }, p.name)), ...(preset ? [] : [h('option', { value: 'custom' }, 'Your plan')]));
     layoutSelect.value = preset?.id ?? 'custom';
-    text(hint, tips ? 'Arrange the machines, press Start, then tap any machine to see why it acts.' : preset?.note ?? 'Saved on this device.');
+    text(hint, study ? study.note : tips ? 'Arrange the machines, press Start, then tap any machine to see why it acts.' : preset?.note ?? 'Saved on this device.');
 
     for (const p of palette) {
       p.b.disabled = CONFIG.prices[p.kind] > world.budget || world.outcome !== 'running';
@@ -459,7 +514,7 @@ export function startApp(host: HTMLElement): void {
     visible(act.confirm, !!ghost && !ghost.problem);
     text(act.confirm, tool?.from === null ? 'Place' : 'Move here');
     visible(act.move, !tool && !!unit && !unit.transit && live() && world.outcome === 'running');
-    visible(act.turn, tool ? tool.from === null && tool.kind !== 'barricade' : plan && !!unit && unit.kind !== 'barricade');
+    visible(act.turn, tool ? tool.from === null && isWeapon(tool.kind) : plan && !!unit && isWeapon(unit.kind));
     visible(act.remove, !tool && plan && !!unit);
     visible(act.cancel, !!tool);
 
@@ -483,12 +538,16 @@ export function startApp(host: HTMLElement): void {
     const title = empty ? 'Nobody came' : !won ? 'The exit fell' : world.leaks ? 'The courtyard held' : 'Held without a breach';
     const line = empty ? 'Zero carriers is a real draw. The Conspirator does not hide it.'
       : `${world.kills} stopped, ${world.leaks} through, ${seconds(world.tick)} seconds.${won || run.encounter === 'assault' ? '' : ' Scrub back and look at which way the plates were facing.'}`;
-    banner.append(h('h2', {}, title), h('p', {}, line), h('div', { class: 'row' },
+    const drag = dragReport(tally.summary(world));
+    const following = STUDIES[STUDIES.indexOf(run.encounter as StudyId) + 1];
+    const onward = ENCOUNTERS[run.encounter].study && following ? following : null;
+    banner.append(h('h2', {}, title), h('p', {}, line), ...(drag ? [h('p', { class: 'drag-report' }, drag)] : []), h('div', { class: 'row' },
       button('Look back', 'look-back', () => { dismissed = true; refresh(); }),
       ...(world.setup.layout.length ? [button('What if…', 'what-if', () => openPanel('ghost'))] : []),
       run.encounter === 'assault'
         ? button('Next assault', 'next-assault', () => { run.assault++; const keep = run.rho; toPlan(); run.rho = keep; rebuild(); setPlaying(true); }, 'button primary')
-        : button('Rearrange', 'rearrange', () => toPlan(), 'button primary')));
+        : button('Rearrange', 'rearrange', () => toPlan(), onward && won ? 'button' : 'button primary'),
+      ...(onward ? [button('Next study', 'next-study', () => go(onward), won ? 'button primary' : 'button')] : [])));
   }
 
   /* ---------- panels ---------- */
@@ -498,7 +557,7 @@ export function startApp(host: HTMLElement): void {
     seed: () => run.seed,
     assault: () => run.assault,
     runAssault(strengthOfRun) {
-      run.encounter = 'assault';
+      enter('assault');
       toPlan();
       run.rho = strengthOfRun;
       rebuild();
@@ -526,8 +585,8 @@ export function startApp(host: HTMLElement): void {
     const u = at.units.find((x) => x.id === selected);
     const e = at.enemies.find((x) => x.id === selected);
     text(inspectTitle, u ? `${NAMES[u.kind]} ${u.id}` : e ? `${e.kind === 'carrier' ? 'Shield carrier' : 'Runner'} ${e.id}` : 'Nothing selected');
-    text(inspectText, u ? explain(u, mode === 'plan') : e ? describe(e) : 'Tap a machine or an enemy. Shaded wedges show what each plate covers; threads show who it is worried about.');
-    visible(gateList, !!u && u.kind !== 'barricade');
+    text(inspectText, u ? explain(u, mode === 'plan', at) : e ? describe(e) : 'Tap a machine or an enemy. Shaded wedges show what each plate covers; threads show who it is worried about.');
+    visible(gateList, !!u && isWeapon(u.kind));
     if (u) {
       const values = Object.values(gateStates(u.gate));
       gateRows.forEach((row, i) => {
@@ -536,7 +595,7 @@ export function startApp(host: HTMLElement): void {
         if (row.row.className !== cls) row.row.className = cls;
       });
     }
-    text(facts, u ? `Tick ${at.tick}. Shots fired: ${u.shots}.${u.gate.target ? ` Target: enemy ${u.gate.target}.` : ''}${u.kind === 'barricade' ? '' : ' It fires on the first tick all five hold.'}` : `Tick ${at.tick}.`);
+    text(facts, u ? `Tick ${at.tick}. Shots fired: ${u.shots}.${u.gate.target ? ` Target: enemy ${u.gate.target}.` : ''}${isWeapon(u.kind) ? ' It fires on the first tick all five hold.' : ''}${pace(u)}` : `Tick ${at.tick}.${e ? pace(e) : ''}`);
     timeline.show(mode === 'battle' && u?.kind === 'lance');
     if (mode === 'battle' && u?.kind === 'lance') timeline.draw({ title: 'What it was waiting for', series: [{ name: `Lance ${u.id}`, frames, unit: u.id }], from: frames[0]!.tick, to: head().tick, cursor: at.tick });
     if (playing && paints % 12) return;
@@ -549,6 +608,20 @@ export function startApp(host: HTMLElement): void {
       const dealt = frameAt(s.tick).events.reduce((sum, x) => sum + (x.type === 'impact' && x.source === s.source && x.weapon === 'lance' ? x.damage : 0), 0);
       return button(`${seconds(s.tick)} s · Lance ${s.source} → enemy ${s.target} · ${Math.round(dealt)} damage`, 'goto-shot', () => { selected = s.source; seek(s.tick); }, 'button log');
     }));
+  }
+
+  /** The speeds a body really had on this tick, beside the ones it is built for. Only when a well made them differ. */
+  function pace(b: UnitView | EnemyView): string {
+    const { move, turn, sources } = b.motion;
+    if (!sources.length) return '';
+    const turns = (what: string, full: number): string => `${what} ${Math.round((full * turn! * 180) / Math.PI)} of ${Math.round((full * 180) / Math.PI)}° a second`;
+    const shield = 'health' in b ? CONFIG.enemies[b.kind].shield : null;
+    const parts = [
+      ...('health' in b && move !== null ? [`walks at ${(b.speed * move).toFixed(0)} of ${b.speed.toFixed(0)}`] : []),
+      ...(shield && slowed(b.motion) ? [turns('its plate turns', shield.turn)] : []),
+      ...(!('health' in b) && isWeapon(b.kind) && slowed(b.motion) ? [turns('its barrel turns', CONFIG.weapons[b.kind].traverse)] : []),
+    ];
+    return parts.length ? ` In Drag Well ${listed(sources.map(String))}: ${parts.join(', ')}.` : '';
   }
 
   function describe(e: EnemyView): string {
@@ -567,12 +640,15 @@ export function startApp(host: HTMLElement): void {
       h('li', {}, 'A Lance stores one heavy shot. Five bars and a lit bore mean ready. It will not waste the shot on armor.'),
       h('li', {}, 'A coral palm means ready, but armor is in the way right now. It sits on the line of the Lance that is waiting, and clears itself.'),
       h('li', {}, 'Barricades reroute walkers. Fire passes over them.'),
+      h('li', {}, 'A Drag Well slows everything that moves or turns inside its circle: marching, plates, rounds in flight, and your own barrels. Recharge, damage and beams keep their speed. Two circles are no slower than one. A ticked arc shows how far something slowed still has to turn.'),
       h('li', {}, 'Damage left over after a Lance kill carries on to whatever is behind.'),
       h('li', {}, 'Ghost asks what if: it replays your run with one machine starting somewhere else and shows both at once. If you like the ghost better, make it your plan.')),
+    h('h3', {}, 'Field Studies'),
+    h('p', {}, 'Three short encounters about the Drag Well, under the same rules as everything else. Open them in any order. Each keeps its own plan, and Start over brings back the one it opened with.'),
     h('h3', {}, 'Building'),
     h('p', {}, 'Tap a machine in the dock, tap a cell to preview, then tap again or press Place. Tap a placed machine to move or turn it, or drag it. During combat a move takes time, and the machine is offline until it lands.'),
     h('h3', {}, 'Keyboard'),
-    h('dl', { class: 'keys' }, ...([['Space', 'start or pause'], ['. and ,', 'step forward or back'], ['1 2 3', 'pick a machine'], ['R', 'turn'], ['M', 'move selected'], ['Enter', 'confirm'], ['Esc', 'cancel'], ['Z / Shift Z', 'undo / redo'], ['I G L ?', 'panels']] as const).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
+    h('dl', { class: 'keys' }, ...([['Space', 'start or pause'], ['. and ,', 'step forward or back'], ['1 2 3 4', 'pick a machine'], ['R', 'turn'], ['M', 'move selected'], ['Enter', 'confirm'], ['Esc', 'cancel'], ['Z / Shift Z', 'undo / redo'], ['I G L ?', 'panels']] as const).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
 
   const seedInput = h('input', { type: 'number', min: 0, max: 4294967295, step: 1, id: 'seed', inputmode: 'numeric' });
   seedInput.addEventListener('change', () => {
@@ -645,15 +721,18 @@ export function startApp(host: HTMLElement): void {
 
   function loadRecipe(source: string): void {
     try {
-      const { recipe, warning } = parseRecipe(source);
+      const { recipe, warning, from } = parseRecipe(source);
       const recorded: Frame[] = [];
       const tape = new Recorder(debug ? 'all' : null);
+      const sums = new Tally();
       const result = runRecipe(recipe, (w) => {
         tape.observe(w);
+        sums.observe(w);
         recorded.push(capture(w));
         if (recorded.length > KEEP * 1.25) recorded.splice(0, recorded.length - KEEP);
       }, tape);
-      Object.assign(run, { encounter: recipe.encounter, seed: recipe.seed, assault: recipe.assault, rho: recipe.rho });
+      enter(recipe.encounter);
+      Object.assign(run, { seed: recipe.seed, assault: recipe.assault, rho: recipe.rho });
       seedInput.value = String(run.seed);
       undo.push(layout);
       redo = [];
@@ -664,15 +743,17 @@ export function startApp(host: HTMLElement): void {
       if (recipe.tick > 0) {
         world = result.world;
         recorder = tape;
+        tally = sums;
         if (warning) foreign = recipe;
         frames = recorded;
         cursor = head().tick;
         mode = 'battle';
-        dismissed = true;
+        dismissed = world.outcome !== 'running'; // a finished run was loaded to be looked at
       }
       persist();
       refresh();
-      report(warning ?? (recipe.tick === 0 ? 'Plan loaded.' : result.exact ? `Reproduced exactly to ${seconds(world.tick)} seconds.` : 'Loaded, but the final state differs from the recording. It may come from another browser engine.'));
+      const old = from === SIM_VERSION ? '' : ` Recorded under version ${from}, which plays the same.`;
+      report(warning ?? (recipe.tick === 0 ? `Plan loaded.${old}` : result.exact ? `Reproduced exactly to ${seconds(world.tick)} seconds.${old}` : 'Loaded, but the final state differs from the recording. It may come from another browser engine.'));
     } catch (error) {
       report(error instanceof Error ? error.message : 'That recipe could not be loaded.');
     }
@@ -700,13 +781,7 @@ export function startApp(host: HTMLElement): void {
 
   /* ---------- input ---------- */
   encounterSelect.addEventListener('change', () => {
-    if (panel === 'ghost') openPanel(null);
-    run.encounter = encounterSelect.value as EncounterId;
-    run.assault = 0;
-    run.rho = rho;
-    notice = '';
-    toPlan();
-    persist();
+    go(encounterSelect.value as EncounterId);
   });
   layoutSelect.addEventListener('change', () => {
     const p = PRESETS.find((x) => x.id === layoutSelect.value);
@@ -782,7 +857,7 @@ export function startApp(host: HTMLElement): void {
     const t = e.target as HTMLElement;
     if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, select, textarea')) return;
     const onButton = !!t.closest('button, summary');
-    const kinds: BuildKind[] = ['rattler', 'lance', 'barricade'];
+    const kinds: BuildKind[] = ['rattler', 'lance', 'barricade', 'well'];
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (panel === 'ghost' && !['g', 'i', 'l', '?', 'Escape'].includes(key)) {
       if (!(onButton && (key === ' ' || key === 'Enter')) && trials.key(key)) e.preventDefault();

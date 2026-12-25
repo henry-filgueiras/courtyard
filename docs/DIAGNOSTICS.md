@@ -45,6 +45,9 @@ A snapshot of a past tick has `historical: true` and `digest: null`. A frame is 
 - `charge` and the picture are from the end of the tick, so a gun that fired shows an empty charge and `gates.charged: true`.
 - `decision.status` is `unavailable` when nobody was recording. Detail is kept for every machine with `?debug=1`, otherwise only for the selected machine from the moment it is selected.
 - Asking about an enemy returns its focus, remembered threats and the switching rule.
+- `motion` is on every machine, enemy and round: `move` and `turn` are the shares of ordinary speed the rules used on that tick (`null` = it does not move that way), `owed` is the angle left to turn, and `sources` lists the wells responsible. `traverse`, `march` and `plateTurn` give the same as speeds, `full` and `now`.
+- Asking about a well returns its `field`: whether it is in force, its size, and what it was `holding`.
+- `lastDragChange` is the event with which a well last took hold of it or let go.
 
 ### Events
 
@@ -55,8 +58,9 @@ Each has `seq` (order across the run), `tick`, and `phase`, in tick order: `spaw
 | `target` | a gun changed target, `from` → `to` |
 | `gate` | one of a gun's conditions changed; carries all of them, and the `blocker` |
 | `focus` | a plate began following another attacker, with the remembered threat of each |
+| `drag` | wells took hold of a machine or an enemy, changed, or let go: `was` → `sources`, and the `speed` share left. Never repeated while nothing changes |
 | `shot` | `shot` label, target, `expected` damage |
-| `impact`, `wall`, `spent`, `kill` | results, under the label of the shot that caused them |
+| `impact`, `wall`, `spent`, `kill` | results, under the label of the shot that caused them. `late` is the number of ticks a round lost to drag on the way |
 | `spawn`, `leak`, `order`, `deployed`, `outcome` | the rest |
 
 `3#1` is the first shot of machine 3. Leftover Lance damage keeps its label, with `carried: true`. Events are facts in order. A focus change after an impact is evidence of influence, not proof that the impact mattered to the result.
@@ -75,6 +79,8 @@ npm run -s probe -- run.json --invariants                   # a recipe or bundle
 npm run -s probe -- sameside --explain 3@1011               # the evidence behind one decision
 npm run -s probe -- flank --events shot,impact --shots 3#1
 npm run -s probe -- flank --seed 9 --ticks 3000 --compact
+npm run -s probe -- study-1 --add well:12,7                 # a Field Study, with one machine added to its plan
+npm run -s probe -- study-2 --explain 2@2740                # a Lance turning at 40% speed
 npm run -s probe -- --help
 ```
 
@@ -90,7 +96,10 @@ In `summary.guns[]`:
 - `waiting.together` counts ticks by the exact set of false conditions, such as `charged+path`. These do not. `none` means it fired.
 - `waiting.byReason` counts the one reason the HUD showed.
 - `targets.forced` counts switches made because the old target was gone.
+- `drag` counts ticks in a field, ticks `aiming` (charged, clear, and turning slowly), ticks `behindPlate` (charged, and stopped by a plate that was itself slowed) and `lateRounds`. These are things that happened together. Some of that turning would have been needed anyway; ask a Ghost Trial what a well was worth.
 - `first` holds the first tick with a target, ready with one, held by armor, with a clear line, firing, and doing damage.
+
+`summary.wells[]` says how long each field was in force and how many different enemies it slowed.
 
 `--invariants` looks for guns that were eligible but did not fire, shots without eligibility, and obstruction markers that disagree with the shot. It also asks `evaluateGate` again about each finished tick.
 
@@ -107,12 +116,12 @@ npm run -s probe -- trial.json                              # replay it and chec
 The file holds both recipes, both summaries, and:
 
 - `common`: totals for both runs up to `tick`, the last one that both of them played. `original.summary` and `ghost.summary` cover each run to its own end, so their totals also reflect how long it went on. `endedFirst` names the shorter run, or is `null`.
-- `bookmarks`: the first lasting difference of each kind (`target`, `focus`, `shot`, `impact`, `fate`). Differences shorter than a quarter second are ignored. An `impact` bookmark is the same shot, at the same enemy and time, meeting something else.
+- `bookmarks`: the first lasting difference of each kind (`target`, `focus`, `drag`, `shot`, `impact`, `fate`). Differences shorter than a quarter second are ignored. An `impact` bookmark is the same shot, at the same enemy and time, meeting something else.
 - `exact`: the first tick of each kind on which the runs disagree at all, with nothing filtered. `lasted` is the number of ticks until they agreed again, or `null`. It adds a kind, `gate`: a different set of conditions a machine was waiting on, in the words of `waiting.together`. A shot reads `<number>@<tick> <target>`, an impact `<number>@<tick> <what it met>`, a fate `<result>@<tick> <by>`. In the page, **Exact tick** lists these and compares every recorded value on the tick on screen.
 - `fates`: enemies that arrived in both runs and ended differently. `later: true` means it was still standing when the shorter run ended, so only the longer run saw what became of it.
 - `correspondence`: who is who. One extra shot renumbers every later enemy, so runs are matched by role: `start-3` is the third layout item, `order-1` what the first order built, `enemy-7` the seventh to arrive.
 - `ghost.refusedOrders`: later orders that no longer fit, for example onto a cell the ghost occupies.
-- `compatible`: `false` when the recipe came from other rules or tuning. Then neither side reproduces the recording, and `reproduced` stays `null`.
+- `compatible`: `false` when the recipe came from other rules or tuning. (Version 3 recipes count as this version's: see [simulation versions](ARCHITECTURE.md#simulation-versions).) Then neither side reproduces the recording, and `reproduced` stays `null`.
 
 Both sides play on without orders after the recorded tick, until the assault ends or 120 seconds have passed (`--ticks` changes that).
 
@@ -129,3 +138,19 @@ Both sides play on without orders after the recorded tick, until the assault end
 | Lance 3's first shot | 21.56 s, at a runner | 8.43 s, at the first carrier |
 
 At 8.43 s the Rattlers have drawn the first carrier's plate west in both runs. In the original both Lances stand behind that plate, charged and held. In the ghost one of them is looking at its back. The ghost does nearly four times the damage in the same time with fewer shots; its larger whole-run totals mostly show that it lasted longer.
+
+### Two with wells
+
+[`examples/close-quarters.json`](examples/close-quarters.json) is the second Field Study with its well at column 12, row 7 instead of column 14, row 8 (`study-2 --move 3:12,7`).
+
+| | Original | Ghost |
+| --- | --- | --- |
+| Result | exit fell at 40.76 s | no breach |
+| First 40.76 s: stopped / through | 3 / 2 | 7 / 0 |
+| Lance, charged and clear but turning slowly | 5.1 s | none |
+| Lance damage in the first 40.76 s | 1175 | 1030 |
+| Rattler damage, whole run | 210 | 745 |
+
+The well stops holding the Lance, but the Lance is not what gains: it does slightly less damage in the shared time. The Rattler gains, because carriers now linger where it can reach them.
+
+[`examples/overstay.json`](examples/overstay.json) is the first study with a well at column 12, row 7 instead of column 17, row 7, where it touches nobody (`study-1 --add well:17,7 --move 3:12,7`). In the 24.76 seconds both runs share, both fire six shots for 600 damage. In one, two carriers have walked out by then. In the other they are still in the yard, and are stopped.

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { buildId } from '../../build-id';
-import { ENCOUNTERS, PRESETS, buildSetup, type EncounterId, type RunConfig } from '../scenarios';
-import { CONFIG_HASH, SIM_VERSION, TICK_RATE } from '../sim/config';
+import { ENCOUNTERS, PRESETS, STUDIES, buildSetup, type EncounterId, type RunConfig } from '../scenarios';
+import { CONFIG, CONFIG_HASH, SIM_VERSION, TICK_RATE, type BuildKind } from '../sim/config';
 import { capture, worldDigest } from '../sim/frame';
 import { checkTick, type Violation } from '../sim/invariants';
 import { explainEntity, toText } from '../sim/observe';
@@ -10,16 +10,18 @@ import { MAX_TICKS, applyOrders, makeRecipe, parseRecipe, type Recipe } from '..
 import { Recorder, checkQuery, type Recorded } from '../sim/recorder';
 import { Tally } from '../sim/summary';
 import { HORIZON, runTrialNow, type Change, type Comparison } from '../sim/trial';
-import { createWorld, step } from '../sim/world';
+import { createWorld, step, type LayoutItem } from '../sim/world';
 
 const HELP = `Usage: npm run -s probe -- <source> [options]      (-s keeps npm's own banner out of stdout)
 
 <source>  a file holding a run recipe, diagnostic bundle or comparison; "-" for stdin;
-          or a preset: ${PRESETS.map((p) => p.id).join(', ')}
+          or a preset: ${PRESETS.map((p) => p.id).join(', ')};
+          or a Field Study, with the plan it opens with: ${STUDIES.join(', ')}
 
 Preset runs
   --encounter <id>      ${Object.keys(ENCOUNTERS).join(', ')} (default challenge)
   --seed <n> --assault <n> --rho <0..1>
+  --add <kind:col,row>  one more machine in the starting plan, for example well:12,7; repeatable
 
 How far
   --ticks <n|end>       stop after tick n, or play on until the assault ends
@@ -61,7 +63,7 @@ function run(argv: string[]): number {
     args: argv, allowPositionals: true,
     options: {
       encounter: text, seed: text, assault: text, rho: text, ticks: text, events: text, entity: text, shots: text, from: text, to: text, limit: text,
-      explain: { type: 'string', multiple: true }, invariants: { type: 'boolean' }, move: text, turn: text, compact: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      explain: { type: 'string', multiple: true }, invariants: { type: 'boolean' }, move: text, turn: text, add: { type: 'string', multiple: true }, compact: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
   });
   if (o.help || positionals.length !== 1) {
@@ -177,24 +179,29 @@ function compareEvents(told: Recorded[], replayed: Recorded[]): { events: number
   return { events: told.length, agrees: !wrong, firstDifference: wrong ? { recorded: wrong, replayed: bySeq.get(wrong.seq) ?? null } : null };
 }
 
-function open(name: string, o: { encounter?: string; seed?: string; assault?: string; rho?: string }): Source {
-  const preset = PRESETS.find((p) => p.id === name);
+function open(name: string, o: { encounter?: string; seed?: string; assault?: string; rho?: string; add?: string[] }): Source {
+  const study = STUDIES.find((id) => id === name);
+  if (study && o.encounter) throw new Error('A Field Study is its own encounter; leave out --encounter.');
+  const preset = study ? { layout: ENCOUNTERS[study].study!.start } : PRESETS.find((p) => p.id === name);
   if (preset) {
-    const encounter = (o.encounter ?? 'challenge') as EncounterId;
+    const encounter = (study ?? o.encounter ?? 'challenge') as EncounterId;
     if (!Object.hasOwn(ENCOUNTERS, encounter)) throw new Error(`Unknown encounter "${encounter}".`);
     const rho = Number(o.rho ?? 0);
     if (!(rho >= 0 && rho <= 1)) throw new Error('--rho runs from 0 to 1.');
     const run: RunConfig = { encounter, seed: whole(o.seed ?? '1', 'seed'), assault: whole(o.assault ?? '0', 'assault'), rho };
-    return { kind: { from: 'preset', name, format: 'preset' }, recipe: makeRecipe(run, preset.layout, null, buildId()), warning: null, claimed: null, events: null };
+    const layout = [...preset.layout, ...(o.add ?? []).map(parseAddition)];
+    createWorld(buildSetup(run, layout)); // says what is wrong with an addition before anything is played
+    return { kind: { from: 'preset', name, format: 'preset' }, recipe: makeRecipe(run, layout, null, buildId()), warning: null, claimed: null, events: null };
   }
-  if (o.encounter || o.seed || o.assault || o.rho) throw new Error('--encounter, --seed, --assault and --rho apply to presets; a file already fixes them.');
+  if (o.encounter || o.seed || o.assault || o.rho || o.add) throw new Error('--encounter, --seed, --assault, --rho and --add apply to presets and studies; a file already fixes them.');
   let body: string;
   try {
     body = readFileSync(name === '-' ? 0 : name, 'utf8');
   } catch {
     throw new Error(`"${name}" is neither a preset nor a readable file.`);
   }
-  const parsed = parseRecipe(body);
+  const { from, ...parsed } = parseRecipe(body);
+  if (from !== SIM_VERSION) note(`probe: recorded under simulation version ${from}, which version ${SIM_VERSION} still plays the same.`);
   const raw = JSON.parse(body) as { format: string; events?: { items?: unknown } };
   const items = raw.format === 'courtyard-diagnostic' ? raw.events?.items : null;
   return {
@@ -209,6 +216,13 @@ function changeOf(c: Comparison): Change {
   return { item, to: from.facing === to.facing ? { c: to.c, r: to.r } : { facing: to.facing } };
 }
 
+/** Does everything that was claimed still hold? What this version reports besides is not a contradiction. */
+function holds(claim: unknown, fact: unknown): boolean {
+  if (typeof claim !== 'object' || claim === null || typeof fact !== 'object' || fact === null) return claim === fact;
+  if (Array.isArray(claim) && claim.length !== (fact as unknown[]).length) return false;
+  return Object.entries(claim).every(([k, v]) => holds(v, (fact as Record<string, unknown>)[k]));
+}
+
 /** Which of a comparison's claims did not come out the same this time. */
 function disagreements(was: Comparison, now: Comparison): string[] {
   const parts: [string, (c: Comparison) => unknown][] = [
@@ -216,7 +230,7 @@ function disagreements(was: Comparison, now: Comparison): string[] {
     ['original.summary', (c) => c.original.summary], ['ghost.summary', (c) => c.ghost.summary],
     ['common', (c) => c.common], ['bookmarks', (c) => c.bookmarks], ['exact', (c) => c.exact], ['fates', (c) => c.fates], ['correspondence', (c) => c.correspondence],
   ];
-  return parts.filter(([, get]) => JSON.stringify(get(was)) !== JSON.stringify(get(now))).map(([name]) => name);
+  return parts.filter(([, get]) => !holds(get(was), get(now))).map(([name]) => name);
 }
 
 function parseChange(move?: string, turn?: string): Change | null {
@@ -227,6 +241,12 @@ function parseChange(move?: string, turn?: string): Change | null {
   if (t) return { item: Number(t[1]), to: { facing: Number(t[2]) } };
   if (move || turn) throw new Error(move ? '--move looks like 3:21,4 (item 3 to column 21, row 4).' : '--turn looks like 3:6 (item 3 to facing 6).');
   return null;
+}
+
+function parseAddition(value: string): LayoutItem {
+  const m = /^(\w+):(\d+),(\d+)$/.exec(value);
+  if (!m || !Object.hasOwn(CONFIG.prices, m[1]!)) throw new Error(`--add looks like well:12,7. Machines: ${Object.keys(CONFIG.prices).join(', ')}.`);
+  return { kind: m[1] as BuildKind, c: Number(m[2]), r: Number(m[3]), facing: 6 };
 }
 
 function parseExplain(value: string): { id: number; tick: number | null } {

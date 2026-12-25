@@ -21,6 +21,11 @@ export interface Recipe extends RunConfig {
 export const MAX_RECIPE_BYTES = 2_000_000;
 export const MAX_ORDERS = 1000;
 export const MAX_TICKS = 15 * 60 * TICK_RATE;
+/**
+ * The previous rules, as published. Version 4 added the Drag Well, the Field Studies and nothing else, so a run
+ * recorded under these is still reproduced to the last bit, and its recipe is read as one of this version.
+ */
+export const STILL_PLAYED = { version: 3, config: '602bd620b09b' };
 
 export function makeRecipe(run: RunConfig, layout: readonly LayoutItem[], world: World | null, build: string): Recipe {
   return {
@@ -33,13 +38,13 @@ export function makeRecipe(run: RunConfig, layout: readonly LayoutItem[], world:
   };
 }
 
-const KINDS: BuildKind[] = ['rattler', 'lance', 'barricade'];
+const KINDS: BuildKind[] = ['rattler', 'lance', 'barricade', 'well'];
 
 /**
  * Validates untrusted text into a Recipe or throws an Error with a readable reason. Never evaluates anything.
- * Diagnostic bundles and comparisons are accepted for the recipe inside them.
+ * Diagnostic bundles and comparisons are accepted for the recipe inside them. `from` is the version it was recorded under.
  */
-export function parseRecipe(text: string): { recipe: Recipe; warning: string | null } {
+export function parseRecipe(text: string): { recipe: Recipe; warning: string | null; from: number } {
   if (text.length > MAX_RECIPE_BYTES) throw new Error('That file is too large to be a run recipe.');
   let raw: unknown;
   try {
@@ -51,11 +56,12 @@ export function parseRecipe(text: string): { recipe: Recipe; warning: string | n
   if (o.format === 'courtyard-diagnostic') o = record(o.recipe, 'recipe in this bundle');
   else if (o.format === 'courtyard-comparison') o = record(record(o.original, 'comparison').recipe, 'recipe in this comparison');
   if (o.format !== 'courtyard-run') throw new Error('That JSON is not a Courtyard run recipe.');
-  if (o.version !== SIM_VERSION) throw new Error(`This recipe is for simulation version ${String(o.version).slice(0, 20)}; this build runs version ${SIM_VERSION}.`);
+  const old = o.version === STILL_PLAYED.version;
+  if (o.version !== SIM_VERSION && !old) throw new Error(`This recipe is for simulation version ${String(o.version).slice(0, 20)}; this build runs version ${SIM_VERSION}.`);
   if (typeof o.encounter !== 'string' || !Object.hasOwn(ENCOUNTERS, o.encounter)) throw new Error('Unknown encounter.');
   const recipe: Recipe = {
     format: 'courtyard-run', version: SIM_VERSION,
-    config: short(o.config), build: short(o.build), digest: short(o.digest),
+    config: old && o.config === STILL_PLAYED.config ? CONFIG_HASH : short(o.config), build: short(o.build), digest: short(o.digest),
     encounter: o.encounter as EncounterId,
     seed: int(o.seed, 0, 0xffffffff, 'seed'),
     assault: int(o.assault, 0, 1e6, 'assault'),
@@ -64,13 +70,14 @@ export function parseRecipe(text: string): { recipe: Recipe; warning: string | n
     layout: parseLayout(o.layout),
     orders: list(o.orders, MAX_ORDERS, 'orders').map(parseOrder),
   };
+  if (old && (ENCOUNTERS[recipe.encounter].study || [...recipe.layout, ...recipe.orders].some((x) => 'kind' in x && x.kind === 'well'))) throw new Error('Version 3 had no Drag Wells and no Field Studies, so this recipe contradicts itself.');
   recipe.orders.forEach((x, i) => {
     if (x.tick > recipe.tick || (i > 0 && x.tick < recipe.orders[i - 1]!.tick)) throw new Error('Orders are out of sequence.');
   });
   createWorld(buildSetup(recipe, recipe.layout)); // rejects overlapping, sealed or unaffordable layouts
   const warning = recipe.config === CONFIG_HASH ? null
     : `Tuning differs (recipe ${recipe.config || 'unknown'}, this build ${CONFIG_HASH}), so the outcome may differ.`;
-  return { recipe, warning };
+  return { recipe, warning, from: old ? STILL_PLAYED.version : SIM_VERSION };
 }
 
 export function parseLayout(value: unknown): LayoutItem[] {

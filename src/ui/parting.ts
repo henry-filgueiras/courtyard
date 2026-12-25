@@ -9,9 +9,9 @@ import { button, h, text, visible } from './dom';
  * leaves nothing out, and compares the two runs on whichever tick is on screen.
  */
 
-const KINDS: Record<DivergenceKind, string> = { target: 'Target', gate: 'Gate', focus: 'Shield', shot: 'Shot', impact: 'Impact', fate: 'Fate' };
+const KINDS: Record<DivergenceKind, string> = { target: 'Target', gate: 'Gate', focus: 'Shield', drag: 'Drag', shot: 'Shot', impact: 'Impact', fate: 'Fate' };
 const WHAT: Record<Difference['what'], string> = {
-  present: 'Is', cell: 'Column, row', state: 'State', target: 'Target', charge: 'Charge, ticks', barrel: 'Barrel', position: 'At', health: 'Health', focus: 'Worried by', plate: 'Plate',
+  present: 'Is', cell: 'Column, row', state: 'State', target: 'Target', charge: 'Charge, ticks', barrel: 'Barrel', position: 'At', health: 'Health', focus: 'Worried by', plate: 'Plate', drag: 'Slowed by',
 };
 const MAX_ROWS = 24;
 const seconds = (tick: number): string => (tick / TICK_RATE).toFixed(2);

@@ -1,7 +1,7 @@
-import { CONFIG, TICK_RATE } from './config';
+import { CONFIG, TICK_RATE, isWeapon } from './config';
 import type { EnemyView, Frame, UnitView } from './frame';
 import type { Decision, Recorder } from './recorder';
-import type { Evidence, Gate } from './world';
+import type { Evidence, Gate, Motion, Reason } from './world';
 
 /** Plain-data views of frames and recorded decisions. Everything returned here is detached and JSON-safe. */
 
@@ -27,15 +27,18 @@ export const closedGates = (g: Conditions): GateName[] => {
 /** A copy that shares nothing with the original and holds only what JSON can. */
 export const detach = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** Only guns read their gate again after setting up, so anything else that is standing is simply that. */
+export const reasonOf = (u: UnitView): Reason => (isWeapon(u.kind) || u.transit ? u.gate.reason : 'inert');
+
 export function describeUnit(u: UnitView): object {
-  const { id, kind, c, r, x, y, barrel, charge, shots, lastShot, transit, gate } = u;
-  const gun = kind !== 'barricade';
+  const { id, kind, c, r, x, y, barrel, charge, shots, lastShot, transit, gate, motion, blocker } = u;
+  const gun = isWeapon(kind);
   return {
-    id, kind, cell: { c, r }, x, y, transit, shots, lastShot: lastShot < 0 ? null : lastShot,
+    id, kind, cell: { c, r }, x, y, transit, motion, shots, lastShot: lastShot < 0 ? null : lastShot,
     ...(gun ? {
-      barrel, target: gate.target, reason: gate.reason, gates: gateStates(gate), waitingOn: closedGates(gate), fired: gate.fired, block: gate.block,
+      barrel, target: gate.target, reason: gate.reason, gates: gateStates(gate), waitingOn: closedGates(gate), fired: gate.fired, block: gate.block, blocker,
       charge: { fraction: charge, seconds: u.chargeSeconds, readyInTicks: Math.round((1 - charge) * u.chargeSeconds * TICK_RATE) },
-    } : { reason: gate.reason }),
+    } : { reason: reasonOf(u) }),
   };
 }
 
@@ -52,17 +55,29 @@ const WHY = {
 /** Why a machine did what it did on one tick, or what an enemy's plate is responding to. null = nobody by that id. */
 export function explainEntity(frame: Frame, recorder: Recorder, id: number): object | null {
   const u = frame.units.find((x) => x.id === id);
-  if (u) return detach(explainUnit(u, frame.tick, recorder));
+  if (u) return detach(explainUnit(u, frame, recorder));
   const e = frame.enemies.find((x) => x.id === id);
   return e ? detach(explainEnemy(e, frame.tick, recorder)) : null;
 }
 
-function explainUnit(u: UnitView, tick: number, recorder: Recorder): object {
-  if (u.kind === 'barricade') return { entity: 'unit', tick, ...describeUnit(u) };
+/** A rate as it is built, and as drag left it on this tick. null = nothing on it moves that way. */
+const rate = (full: number, share: number | null): { full: number; now: number } | null => (share === null ? null : { full, now: full * share });
+
+/** Everything one well was slowing on a tick, from what each body recorded about itself. */
+export function heldBy(f: Frame, well: number): { machines: number[]; enemies: number[]; rounds: number } {
+  const held = (x: { motion: Motion }): boolean => x.motion.sources.includes(well);
+  return { machines: f.units.filter(held).map((u) => u.id), enemies: f.enemies.filter(held).map((e) => e.id), rounds: f.projectiles.filter(held).length };
+}
+
+function explainUnit(u: UnitView, frame: Frame, recorder: Recorder): object {
+  const { tick } = frame;
+  const base = { entity: 'unit', tick, ...describeUnit(u), lastDragChange: recorder.latest('drag', u.id, tick) };
+  if (u.kind === 'well') return { ...base, lastDragChange: undefined, field: { inForce: !u.transit, radius: CONFIG.well.radius, multiplier: 1 - CONFIG.well.strength, holding: heldBy(frame, u.id) } };
+  if (!isWeapon(u.kind)) return base;
   const detail = recorder.decision(u.id, tick);
   const spec = CONFIG.weapons[u.kind];
   return {
-    entity: 'unit', tick, ...describeUnit(u),
+    ...base, traverse: rate(spec.traverse, u.motion.turn),
     // A straight ray at the instant of the decision. For projectiles it is a forecast: the plate may move first.
     delivery: spec.projectileSpeed ? 'projectile' : 'immediate',
     lastTargetChange: recorder.latest('target', u.id, tick), lastGateChange: recorder.latest('gate', u.id, tick),
@@ -79,9 +94,11 @@ export function finalReading(d: Decision): { final: Evidence | null; blocker: Ev
 
 function explainEnemy(e: EnemyView, tick: number, recorder: Recorder): object {
   const { switchFactor, floor, memory } = CONFIG.threat;
+  const { shield } = CONFIG.enemies[e.kind];
   return {
     entity: 'enemy', tick, ...e,
-    lastFocusChange: recorder.latest('focus', e.id, tick),
+    march: rate(e.speed, e.motion.move), plateTurn: shield && rate(shield.turn, e.motion.turn),
+    lastFocusChange: recorder.latest('focus', e.id, tick), lastDragChange: recorder.latest('drag', e.id, tick),
     rule: { switchFactor, floor, memorySeconds: memory, note: 'The focus is chosen before this tick\'s impacts are added to the threats listed here.' },
   };
 }
@@ -96,6 +113,9 @@ export function toText(value: unknown, pad = ''): string {
   return `${Array.isArray(value) ? '[' : '{'}\n${rows.join(',\n')}\n${pad}${Array.isArray(value) ? ']' : '}'}`;
 }
 
+/** Was turning slower than it is built to on this tick? */
+export const slowed = (m: Motion): boolean => m.turn !== null && m.turn < 1;
+
 /* ---------- a machine's conditions over time ---------- */
 
 /** From the first tick on which something held up to, but not including, the first on which it did not. */
@@ -108,17 +128,20 @@ export interface Lanes {
   /** Armor stood in the way. Neither this nor `clear` holds while there is no target. */
   armor: Span[];
   aligned: Span[];
+  /** Turning toward a target, and slowed at it by a well. */
+  dragged: Span[];
   /** Ticks on which it fired. */
   fired: number[];
 }
 
 /** Folds the gate that was recorded on each tick into spans. Reads the decision; never makes it again. */
 export function gateLanes(frames: readonly Frame[], unit: number | null, from: number, to: number): Lanes {
-  const lanes: Lanes = { charged: [], clear: [], armor: [], aligned: [], fired: [] };
+  const lanes: Lanes = { charged: [], clear: [], armor: [], aligned: [], dragged: [], fired: [] };
   const first = frames[0]?.tick ?? 0;
   for (let t = Math.max(from, first); t <= to; t++) {
-    const gate = frames[t - first]?.units.find((u) => u.id === unit)?.gate;
-    if (!gate) continue;
+    const u = frames[t - first]?.units.find((x) => x.id === unit);
+    if (!u) continue;
+    const { gate } = u;
     const states = gateStates(gate);
     const mark = (lane: Span[], on: boolean | null): void => {
       if (!on) return;
@@ -130,6 +153,7 @@ export function gateLanes(frames: readonly Frame[], unit: number | null, from: n
     mark(lanes.clear, states.path);
     mark(lanes.armor, gate.path === 'shield');
     mark(lanes.aligned, states.aligned);
+    mark(lanes.dragged, states.aligned === false && slowed(u.motion));
     if (gate.fired) lanes.fired.push(t);
   }
   return lanes;

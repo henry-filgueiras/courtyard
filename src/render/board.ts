@@ -1,11 +1,12 @@
 import { uniform } from '../random/identity';
-import { CELL, CONFIG, type BuildKind, type WeaponKind } from '../sim/config';
+import { CELL, CONFIG, isWeapon, type BuildKind } from '../sim/config';
 import type { EnemyView, Frame, UnitView } from '../sim/frame';
 import { wrap } from '../sim/geometry';
 import { COLS, HEIGHT, ROWS, WIDTH, blockedBy, cellOf, centre, flowField, isWall, waypoint } from '../sim/grid';
 import type { SimEvent } from '../sim/world';
 import { holds } from './hands';
-import { enemy, machine, palm, type EnemyNode, type MachineNode } from './machines';
+import { slowed } from '../sim/observe';
+import { enemy, field, machine, owed, palm, type EnemyNode, type MachineNode } from './machines';
 import { Pool, arc, degrees, el, n, set, show } from './svg';
 
 export interface Ghost {
@@ -39,6 +40,8 @@ interface UnitNode extends MachineNode {
   tether: SVGElement;
   ring: SVGElement;
   guide: SVGElement;
+  /** Wells only. */
+  field: SVGElement | null;
 }
 
 const MARGIN = 14;
@@ -51,7 +54,7 @@ export class Board {
   readonly svg: SVGSVGElement;
   private readonly units = new Map<number, UnitNode>();
   private readonly foes = new Map<number, EnemyNode>();
-  private readonly layer: Record<'route' | 'pads' | 'guides' | 'units' | 'foes' | 'fx' | 'marks' | 'ghost', SVGGElement>;
+  private readonly layer: Record<'route' | 'fields' | 'pads' | 'guides' | 'units' | 'foes' | 'fx' | 'marks' | 'ghost', SVGGElement>;
   private readonly beams: Pool<SVGGElement>;
   private readonly sparks: Pool<SVGPathElement>;
   private readonly rounds: Pool<SVGPathElement>;
@@ -59,6 +62,8 @@ export class Board {
   private readonly holdLines: Pool<SVGPathElement>;
   private readonly stops: Pool<SVGPathElement>;
   private readonly threads: Pool<SVGPathElement>;
+  private readonly debts: Pool<SVGPathElement>;
+  private readonly ghostField: SVGElement;
   private readonly routePath: SVGPathElement;
   private readonly rangeRing: SVGCircleElement;
   private readonly bracket: SVGPathElement;
@@ -77,7 +82,7 @@ export class Board {
     this.architecture();
     const g = (name: string): SVGGElement => el('g', { class: `layer-${name}` }, this.svg);
     this.pips = g('pips');
-    this.layer = { route: g('route'), pads: g('pads'), guides: g('guides'), units: g('units'), foes: g('foes'), fx: g('fx'), marks: g('marks'), ghost: g('ghost') };
+    this.layer = { route: g('route'), fields: g('fields'), pads: g('pads'), guides: g('guides'), units: g('units'), foes: g('foes'), fx: g('fx'), marks: g('marks'), ghost: g('ghost') };
     this.routePath = el('path', { class: 'route' }, this.layer.route);
     this.rangeRing = el('circle', { class: 'range' }, this.layer.pads);
     this.halo = el('path', { class: 'halo', d: 'M-20 -12V-20H-12M12 -20H20V-12M20 12V20H12M-12 20H-20V12' }, this.layer.pads);
@@ -94,6 +99,8 @@ export class Board {
     this.stops = new Pool(() => el('path', { class: 'hold-stop' }, this.layer.marks), 24);
     this.palms = new Pool(() => palm(this.layer.marks), 24);
     this.threads = new Pool(() => el('path', { class: 'thread' }, this.layer.guides), 60);
+    this.debts = new Pool(() => el('path', { class: 'owed' }, this.layer.guides), 80);
+    this.ghostField = field(CONFIG.well.radius, this.layer.ghost);
     this.ghostCell = el('path', { class: 'ghost-cell' }, this.layer.ghost);
     this.ghostText = el('text', { class: 'ghost-text', 'text-anchor': 'middle' }, this.layer.ghost);
   }
@@ -190,6 +197,7 @@ export class Board {
         tether: el('path', { class: 'tether' }, this.layer.pads),
         ring: el('path', { class: 'progress' }, this.layer.marks),
         guide: el('path', { class: 'guide' }, this.layer.guides),
+        field: u.kind === 'well' ? field(CONFIG.well.radius, this.layer.fields) : null,
       };
       this.units.set(u.id, node);
     }
@@ -197,12 +205,13 @@ export class Board {
   }
 
   private dropUnit(id: number, node: UnitNode): void {
-    for (const e of [node.root, node.pad, node.tether, node.ring, node.guide]) e.remove();
+    for (const e of [node.root, node.pad, node.tether, node.ring, node.guide, node.field]) e?.remove();
     this.units.delete(id);
   }
 
   private drawUnits(s: Scene, now: number): void {
     const { at, next, alpha } = s;
+    this.debts.begin();
     for (const u of at.units) {
       const node = this.unitNode(u);
       const v = next.units.find((x) => x.id === u.id) ?? u;
@@ -228,6 +237,13 @@ export class Board {
         set(node.ring, { transform: `translate(${n(x)} ${n(y)})`, d: arc(25, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2) });
       }
 
+      if (node.field) {
+        // In force where it stands. A well on its way has none, only an outline where it will be.
+        const look = t || s.ghost?.from === u.id ? ' ahead' : s.selected === u.id ? ' near' : s.route ? ' plan' : '';
+        set(node.field, { transform: `translate(${centre(u.c)} ${centre(u.r)})`, class: `drag-field${look}` });
+      }
+      this.debt(u, 31, barrel, x, y, 'gun');
+
       const target = at.enemies.find((e) => e.id === u.gate.target);
       // A ready gun that armor holds back has a hold line instead, along the shot that was traced.
       const held = u.gate.charged && !!u.gate.block;
@@ -245,6 +261,13 @@ export class Board {
     for (const [id, node] of this.units) if (!at.units.some((u) => u.id === id)) this.dropUnit(id, node);
   }
 
+  /** Shown only for what a well is slowing, so an arc always means drag. Its length is the recorded angle. */
+  private debt(body: UnitView | EnemyView, radius: number, from: number, x: number, y: number, kind: string): void {
+    if (!slowed(body.motion) || Math.abs(body.motion.owed) < 0.06) return;
+    const arc = this.debts.next();
+    if (arc) set(arc, { d: owed(radius, from, body.motion.owed), transform: `translate(${n(x)} ${n(y)})`, class: `owed ${kind}` });
+  }
+
   private drawFoes(s: Scene): void {
     const { at, next, alpha } = s;
     this.threads.begin();
@@ -258,7 +281,9 @@ export class Board {
       set(node.body, { transform: `rotate(${degrees(lerpAngle(e.heading, v.heading, alpha))})` });
       set(node.core, { transform: `scale(${n(Math.max(0, e.health / e.maxHealth) * 0.82)})` });
       if (node.plate) {
-        set(node.plate, { transform: `rotate(${degrees(lerpAngle(e.shield, v.shield, alpha))})` });
+        const shield = lerpAngle(e.shield, v.shield, alpha);
+        set(node.plate, { transform: `rotate(${degrees(shield)})` });
+        this.debt(e, 29, shield, x, y, 'plate');
         show(node.sector!, s.inspect || s.selected === e.id);
         const turning = Math.abs(wrap(e.desired - e.shield)) > 0.05;
         show(node.caret!, e.focus !== null && turning);
@@ -271,6 +296,7 @@ export class Board {
       }
     }
     this.threads.end();
+    this.debts.end();
     for (const [id, node] of this.foes) {
       if (at.enemies.some((e) => e.id === id)) continue;
       node.root.remove();
@@ -376,11 +402,10 @@ export class Board {
     if (e) set(this.bracket, { transform: `translate(${n(e.x)} ${n(e.y)})` });
     show(this.halo, !!u);
     if (u) set(this.halo, { transform: `translate(${n(u.x)} ${n(u.y)})` });
-    const focus = s.ghost && s.ghost.kind !== 'barricade'
-      ? { kind: s.ghost.kind as WeaponKind, x: centre(s.ghost.c), y: centre(s.ghost.r) }
-      : u && u.kind !== 'barricade' ? { kind: u.kind, x: u.x, y: u.y } : null;
-    show(this.rangeRing, !!focus);
-    if (focus) set(this.rangeRing, { cx: n(focus.x), cy: n(focus.y), r: CONFIG.weapons[focus.kind].range });
+    const focus = s.ghost ? { kind: s.ghost.kind, x: centre(s.ghost.c), y: centre(s.ghost.r) } : u;
+    const gun = !!focus && isWeapon(focus.kind);
+    show(this.rangeRing, gun);
+    if (gun && isWeapon(focus.kind)) set(this.rangeRing, { cx: n(focus.x), cy: n(focus.y), r: CONFIG.weapons[focus.kind].range });
   }
 
   private drawGhost(s: Scene): void {
@@ -393,6 +418,8 @@ export class Board {
     const [x, y] = [centre(g.c), centre(g.r)];
     set(node.root, { transform: `translate(${x} ${y})`, class: `machine ghost ${g.kind}` });
     node.pose({ barrel: (g.facing * Math.PI) / 4, charge: 0, shots: 0, recoil: 0 });
+    show(this.ghostField, g.kind === 'well');
+    set(this.ghostField, { transform: `translate(${x} ${y})`, class: 'drag-field near' });
     set(this.layer.ghost, { class: g.problem ? 'layer-ghost bad' : 'layer-ghost' });
     set(this.ghostCell, { d: `M${x - 20} ${y - 20}h40v40h-40z${g.problem ? `M${x - 20} ${y - 20}l40 40M${x + 20} ${y - 20}l-40 40` : ''}` });
     const text = g.problem ?? g.label;

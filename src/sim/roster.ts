@@ -26,7 +26,7 @@ export class Roster {
   }
 }
 
-export const KIND_NAMES: Record<BuildKind | EnemyKind, string> = { rattler: 'Rattler', lance: 'Lance', barricade: 'Barricade', carrier: 'carrier', runner: 'runner' };
+export const KIND_NAMES: Record<BuildKind | EnemyKind, string> = { rattler: 'Rattler', lance: 'Lance', barricade: 'Barricade', well: 'Drag Well', carrier: 'carrier', runner: 'runner' };
 
 /** "Lance 3", "Rattler placed by order 1", "carrier no. 7". */
 export function nameOf(roster: Roster, key: string | null): string {

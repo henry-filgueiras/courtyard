@@ -1,7 +1,7 @@
 import { Board, EFFECT_TICKS, pick, type Ghost, type Scene } from '../render/board';
 import { Pool, el, n, set, show } from '../render/svg';
 import { ENCOUNTERS, buildSetup } from '../scenarios';
-import { TICK_RATE } from '../sim/config';
+import { TICK_RATE, isWeapon } from '../sim/config';
 import { capture, type EnemyView, type Frame, type UnitView } from '../sim/frame';
 import { wrap } from '../sim/geometry';
 import { detach, toText } from '../sim/observe';
@@ -126,7 +126,7 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
 
   function turn(): void {
     const from = item === null ? null : base!.layout[item - 1]!;
-    if (!from || from.kind === 'barricade') return;
+    if (!from || !isWeapon(from.kind)) return;
     const facing = ((to && 'facing' in to ? to.facing : from.facing) + 1) % 8;
     to = facing === from.facing ? null : { facing };
     refresh();
@@ -327,7 +327,7 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
         const id = side.roster.id(followed);
         const u = f.units.find((x) => x.id === id);
         const e = f.enemies.find((x) => x.id === id);
-        return u ? explain(u) : e ? healthOf(e) : 'Not on the field.';
+        return u ? explain(u, false, f) : e ? healthOf(e) : 'Not on the field.';
       };
       text(title, sentence(nameOf(original.roster.kinds.has(followed) ? original.roster : ghost.roster, followed)));
       return text(line, `Original: ${tell(original)} Ghost: ${tell(ghost)}`);
@@ -344,13 +344,13 @@ export function createTrials(stageHost: HTMLElement, page: HTMLElement, host: Tr
     visible(strip, comparing);
     for (const part of viewing) visible(part, comparing);
     const from = item === null || !base ? null : base.layout[item - 1] ?? null;
-    visible(act.turn, stage === 'choose' && !!from && from.kind !== 'barricade');
+    visible(act.turn, stage === 'choose' && !!from && isWeapon(from.kind));
     visible(act.clear, stage === 'choose' && !!to);
     visible(act.run, stage === 'choose' && !!to);
     act.run.disabled = !!problem();
     if (stage === 'choose') {
       text(title, from ? `${NAMES[from.kind]} ${item}` : 'Change one thing');
-      text(line, failure || (from ? to ? problem() ?? `${describeChange(change()!, from)}.` : `Tap a new starting cell${from.kind === 'barricade' ? '.' : ', or press Turn.'}` : base!.layout.length ? 'Tap the machine that should have started differently.' : 'This plan has no machines yet. Close this and place some first.'));
+      text(line, failure || (from ? to ? problem() ?? `${describeChange(change()!, from)}.` : `Tap a new starting cell${isWeapon(from.kind) ? ', or press Turn.' : '.'}` : base!.layout.length ? 'Tap the machine that should have started differently.' : 'This plan has no machines yet. Close this and place some first.'));
     } else if (stage === 'running') {
       text(title, 'Rebuilding both runs');
     }

@@ -158,7 +158,7 @@ const size = (d: Decision): number => d.selections.reduce((n, s) => n + s.candid
 const ROLES = ['unit', 'source', 'enemy', 'target', 'from', 'to', 'blocker', 'projectile'] as const;
 function mentions(e: SimEvent, ids: ReadonlySet<number>): boolean {
   const o = e as unknown as Record<string, unknown>;
-  return ROLES.some((k) => typeof o[k] === 'number' && ids.has(o[k]));
+  return ROLES.some((k) => typeof o[k] === 'number' && ids.has(o[k])) || (e.type === 'drag' && [...e.sources, ...e.was].some((id) => ids.has(id)));
 }
 
 /** Queries arrive from consoles and command lines, so a mistake should say what it was. */

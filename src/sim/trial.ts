@@ -1,6 +1,6 @@
 import { buildSetup, type RunConfig } from '../scenarios';
-import { CONFIG_HASH, SIM_VERSION, TICK_RATE, type BuildKind, type EnemyKind } from './config';
-import { commonEnd, describeDivergence, divergences, firstOfEach, goneAt, landedOn, shotsOf, splits, totalsThrough, tracks, type Divergence, type Shot, type Totals } from './divergence';
+import { CONFIG_HASH, SIM_VERSION, TICK_RATE, isWeapon, type BuildKind, type EnemyKind } from './config';
+import { commonEnd, describeDivergence, divergences, firstOfEach, goneAt, landedOn, shotsOf, slowedBy, splits, totalsThrough, tracks, type Divergence, type Shot, type Totals } from './divergence';
 import { capture, worldDigest, type Frame } from './frame';
 import { placementProblem } from './grid';
 import { makeRecipe, type Recipe } from './recipe';
@@ -32,7 +32,7 @@ export function changeProblem(run: RunConfig, layout: readonly LayoutItem[], cha
   const item = layout[change.item - 1];
   if (!item) return `There is no machine ${change.item} in the starting layout`;
   if ('facing' in change.to) {
-    if (item.kind === 'barricade') return 'A barricade has no facing';
+    if (!isWeapon(item.kind)) return `A ${KIND_NAMES[item.kind]} has no facing`;
     if (!Number.isInteger(change.to.facing) || change.to.facing < 0 || change.to.facing > 7) return 'Facing runs from 0 to 7';
     if (change.to.facing === item.facing) return 'That is how it already faces';
   } else {
@@ -128,7 +128,7 @@ function obey(world: World, order: Order & { tick: number }, n: number, roster: 
 
 /* ---------- comparing ---------- */
 
-export type BookmarkKind = 'target' | 'focus' | 'shot' | 'impact' | 'fate';
+export type BookmarkKind = 'target' | 'focus' | 'drag' | 'shot' | 'impact' | 'fate';
 
 export interface Moment {
   tick: number | null;
@@ -283,16 +283,16 @@ function findBookmarks(a: Side, b: Side): Bookmark[] {
     else found.push(mark);
   };
 
-  for (const type of ['target', 'focus'] as const) {
+  for (const type of ['target', 'focus', 'drag'] as const) {
     const [ta, tb] = [tracks(a, type), tracks(b, type)];
     for (const key of new Set([...ta.keys(), ...tb.keys()])) {
-      // An enemy's focus can only be compared while it is alive on both sides.
+      // An enemy can only be compared while it is on the field on both sides. A machine is never gone.
       const last = type === 'target' ? until : Math.min(until, goneAt(a, key), goneAt(b, key));
       const split = splits(ta.get(key) ?? [], tb.get(key) ?? [], last).find((s) => (s.to ?? last) - s.from >= SLACK);
       if (!split) continue;
       const say = (side: Side, v: string | null): Moment => ({
         tick: split.from, value: v,
-        text: type === 'target' ? v ? `aims at ${nameOf(side.roster, v)}` : 'has no target' : v ? `turns its plate toward ${nameOf(side.roster, v)}` : 'is unprovoked',
+        text: type === 'drag' ? slowedBy(side.roster, v) : type === 'target' ? v ? `aims at ${nameOf(side.roster, v)}` : 'has no target' : v ? `turns its plate toward ${nameOf(side.roster, v)}` : 'is unprovoked',
       });
       offer(type, split.from, key, say(a, split.a), say(b, split.b));
     }

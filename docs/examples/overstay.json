@@ -1,0 +1,349 @@
+{
+ "format": "courtyard-comparison",
+ "version": 1,
+ "build": "3c3c066+",
+ "simulation": 4,
+ "config": "1b4fcb42d5df",
+ "compatible": true,
+ "problems": [],
+ "reproduced": null,
+ "change": {
+  "item": 3,
+  "machine": "well",
+  "from": {"kind":"well","c":17,"r":7,"facing":6},
+  "to": {"kind":"well","c":12,"r":7,"facing":6},
+  "text": "Drag Well 3 starts at column 12, row 7 instead of column 17, row 7"
+ },
+ "common": {
+  "tick": 2971,
+  "endedFirst": "original",
+  "original": {"arrived":5,"kills":0,"leaks":2,"standing":3,"shots":6,"damage":600,"lanceDamage":600},
+  "ghost": {"arrived":5,"kills":0,"leaks":0,"standing":5,"shots":6,"damage":600,"lanceDamage":600}
+ },
+ "horizon": 14400,
+ "recordedTick": 0,
+ "original": {
+  "recipe": {
+   "format": "courtyard-run",
+   "version": 4,
+   "config": "1b4fcb42d5df",
+   "build": "3c3c066+",
+   "encounter": "study-1",
+   "seed": 1,
+   "assault": 0,
+   "rho": 0,
+   "layout": [
+    {"kind":"lance","c":20,"r":8,"facing":4},
+    {"kind":"lance","c":20,"r":2,"facing":4},
+    {"kind":"well","c":17,"r":7,"facing":6}
+   ],
+   "orders": [],
+   "tick": 2971,
+   "digest": "4ab014fe4338"
+  },
+  "summary": {
+   "tick": 2971,
+   "seconds": 24.758333333333333,
+   "outcome": "lost",
+   "integrity": 0,
+   "spawned": 5,
+   "kills": 0,
+   "leaks": 2,
+   "standing": 3,
+   "shots": 6,
+   "damage": 600,
+   "leaked": [
+    {"enemy":4,"index":0,"kind":"carrier","tick":2488},
+    {"enemy":5,"index":1,"kind":"carrier","tick":2971}
+   ],
+   "guns": [
+    {
+     "unit": 1,
+     "kind": "lance",
+     "cell": {"c":20,"r":8},
+     "shots": 6,
+     "damage": 600,
+     "kills": 0,
+     "impacts": {"body":6,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":263,"shield":1239,"firing":6,"charging":1395,"aiming":68},
+      "byGate": {"deployed":0,"charged":1634,"target":263,"path":2527,"aligned":252},
+      "together": {"charged+target":239,"target":24,"path+aligned":63,"path":1176,"none":6,"charged+path":1189,"aligned":68,"charged":85,"charged+aligned":22,"charged+path+aligned":99}
+     },
+     "targets": {"acquired":1,"switched":5,"forced":0,"released":0},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
+     "first": {"target":264,"ready":264,"heldByArmor":264,"clearLine":911,"shot":911,"damage":911}
+    },
+    {
+     "unit": 2,
+     "kind": "lance",
+     "cell": {"c":20,"r":2},
+     "shots": 0,
+     "damage": 0,
+     "kills": 0,
+     "impacts": {"body":0,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":1813,"shield":1158},
+      "byGate": {"deployed":0,"charged":239,"target":1813,"path":1158,"aligned":152},
+      "together": {"charged+target":239,"target":1574,"path+aligned":152,"path":1006}
+     },
+     "targets": {"acquired":4,"switched":1,"forced":0,"released":3},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":0,"lateRounds":0},
+     "first": {"target":1379,"ready":1379,"heldByArmor":1379,"clearLine":null,"shot":null,"damage":null}
+    }
+   ],
+   "wells": [
+    {
+     "unit": 3,
+     "cell": {"c":17,"r":7},
+     "ticks": 2971,
+     "enemies": 0,
+     "enemyTicks": 0
+    }
+   ]
+  }
+ },
+ "ghost": {
+  "recipe": {
+   "format": "courtyard-run",
+   "version": 4,
+   "config": "1b4fcb42d5df",
+   "build": "3c3c066+",
+   "encounter": "study-1",
+   "seed": 1,
+   "assault": 0,
+   "rho": 0,
+   "layout": [
+    {"kind":"lance","c":20,"r":8,"facing":4},
+    {"kind":"lance","c":20,"r":2,"facing":4},
+    {"kind":"well","c":12,"r":7,"facing":6}
+   ],
+   "orders": [],
+   "tick": 7036,
+   "digest": "9dc0bb73b830"
+  },
+  "summary": {
+   "tick": 7036,
+   "seconds": 58.63333333333333,
+   "outcome": "won",
+   "integrity": 2,
+   "spawned": 9,
+   "kills": 9,
+   "leaks": 0,
+   "standing": 0,
+   "shots": 27,
+   "damage": 1890,
+   "leaked": [],
+   "guns": [
+    {
+     "unit": 1,
+     "kind": "lance",
+     "cell": {"c":20,"r":8},
+     "shots": 19,
+     "damage": 1810,
+     "kills": 1,
+     "impacts": {"body":19,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":579,"shield":2007,"firing":19,"charging":4302,"aiming":129},
+      "byGate": {"deployed":0,"charged":4780,"target":579,"path":4992,"aligned":311},
+      "together": {"charged+target":478,"target":101,"path+aligned":63,"path":1944,"none":19,"charged+path":2985,"aligned":129,"charged":1198,"charged+aligned":119}
+     },
+     "targets": {"acquired":1,"switched":17,"forced":0,"released":1},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":360,"lateRounds":0},
+     "first": {"target":264,"ready":264,"heldByArmor":264,"clearLine":911,"shot":911,"damage":911}
+    },
+    {
+     "unit": 2,
+     "kind": "lance",
+     "cell": {"c":20,"r":2},
+     "shots": 8,
+     "damage": 80,
+     "kills": 8,
+     "impacts": {"body":8,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":2466,"shield":3073,"firing":8,"charging":1474,"aiming":15},
+      "byGate": {"deployed":0,"charged":1912,"target":2466,"path":4514,"aligned":352},
+      "together": {"charged+target":438,"target":2028,"path+aligned":145,"path":2928,"none":8,"charged+aligned":15,"charged+path+aligned":177,"charged+path":1264,"aligned":15,"charged":18}
+     },
+     "targets": {"acquired":5,"switched":12,"forced":6,"released":4},
+     "drag": {"ticks":0,"aiming":0,"behindPlate":641,"lateRounds":0},
+     "first": {"target":1929,"ready":1929,"heldByArmor":1929,"clearLine":3260,"shot":3260,"damage":3260}
+    }
+   ],
+   "wells": [
+    {
+     "unit": 3,
+     "cell": {"c":12,"r":7},
+     "ticks": 7036,
+     "enemies": 9,
+     "enemyTicks": 16036
+    }
+   ]
+  },
+  "refusedOrders": []
+ },
+ "bookmarks": [
+  {
+   "kind": "drag",
+   "tick": 1017,
+   "subject": "enemy-1",
+   "ids": {"original":4,"ghost":4},
+   "original": {"tick":1017,"value":null,"text":"is not slowed"},
+   "ghost": {"tick":1017,"value":"start-3","text":"is slowed by Drag Well 3"},
+   "text": "Carrier no. 1 is not slowed in the original and is slowed by Drag Well 3 in the ghost."
+  },
+  {
+   "kind": "target",
+   "tick": 1379,
+   "subject": "start-2",
+   "ids": {"original":2,"ghost":2},
+   "original": {"tick":1379,"value":"enemy-1","text":"aims at carrier no. 1"},
+   "ghost": {"tick":1379,"value":null,"text":"has no target"},
+   "text": "Lance 2 aims at carrier no. 1 in the original and has no target in the ghost."
+  },
+  {
+   "kind": "shot",
+   "tick": 1665,
+   "subject": "start-1",
+   "ids": {"original":1,"ghost":1},
+   "original": {"tick":1665,"value":"enemy-1","text":"fires shot 3 at 13.88 s on carrier no. 1"},
+   "ghost": {"tick":1775,"value":"enemy-1","text":"fires shot 3 at 14.79 s on carrier no. 1"},
+   "text": "Lance 1 fires shot 3 at 13.88 s on carrier no. 1 in the original and fires shot 3 at 14.79 s on carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "focus",
+   "tick": 1666,
+   "subject": "enemy-1",
+   "ids": {"original":4,"ghost":4},
+   "original": {"tick":1666,"value":"start-1","text":"turns its plate toward Lance 1"},
+   "ghost": {"tick":1666,"value":null,"text":"is unprovoked"},
+   "text": "Carrier no. 1 turns its plate toward Lance 1 in the original and is unprovoked in the ghost."
+  },
+  {
+   "kind": "fate",
+   "tick": 2488,
+   "subject": "enemy-1",
+   "ids": {"original":4,"ghost":4},
+   "original": {"tick":2488,"value":"leaked","text":"gets through at 20.73 s"},
+   "ghost": {"tick":3260,"value":"killed","text":"is stopped by Lance 2 at 27.17 s"},
+   "text": "Carrier no. 1 gets through at 20.73 s in the original and is stopped by Lance 2 at 27.17 s in the ghost."
+  }
+ ],
+ "exact": [
+  {
+   "kind": "drag",
+   "tick": 1017,
+   "lasted": null,
+   "subject": "enemy-1",
+   "original": null,
+   "ghost": "start-3",
+   "ids": {"original":4,"ghost":4},
+   "text": "Carrier no. 1 is not slowed in the original and is slowed by Drag Well 3 in the ghost."
+  },
+  {
+   "kind": "target",
+   "tick": 1379,
+   "lasted": 4,
+   "subject": "start-1",
+   "original": "enemy-2",
+   "ghost": "enemy-1",
+   "ids": {"original":1,"ghost":1},
+   "text": "Lance 1 aims at carrier no. 2 in the original and aims at carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "gate",
+   "tick": 1379,
+   "lasted": 4,
+   "subject": "start-1",
+   "original": "aligned",
+   "ghost": "path",
+   "ids": {"original":1,"ghost":1},
+   "text": "Lance 1 is waiting (turning) in the original and is waiting (blocked) in the ghost."
+  },
+  {
+   "kind": "shot",
+   "tick": 1402,
+   "lasted": null,
+   "subject": "start-1",
+   "original": "2@1413 enemy-2",
+   "ghost": "2@1402 enemy-2",
+   "ids": {"original":1,"ghost":1},
+   "text": "Lance 1 fires shot 2 at tick 1413 on carrier no. 2 in the original and fires shot 2 at tick 1402 on carrier no. 2 in the ghost."
+  },
+  {
+   "kind": "focus",
+   "tick": 1403,
+   "lasted": 11,
+   "subject": "enemy-2",
+   "original": null,
+   "ghost": "start-1",
+   "ids": {"original":5,"ghost":5},
+   "text": "Carrier no. 2 is unprovoked in the original and turns its plate toward Lance 1 in the ghost."
+  },
+  {
+   "kind": "fate",
+   "tick": 2488,
+   "lasted": null,
+   "subject": "enemy-1",
+   "original": "leaked@2488",
+   "ghost": null,
+   "ids": {"original":4,"ghost":4},
+   "text": "Carrier no. 1 gets through at tick 2488 in the original and is still standing in the ghost."
+  }
+ ],
+ "fates": [
+  {
+   "enemy": "enemy-1",
+   "kind": "carrier",
+   "original": {"fate":"leaked","tick":2488,"by":null},
+   "ghost": {"fate":"killed","tick":3260,"by":"start-2"},
+   "later": false
+  },
+  {
+   "enemy": "enemy-2",
+   "kind": "carrier",
+   "original": {"fate":"leaked","tick":2971,"by":null},
+   "ghost": {"fate":"killed","tick":3793,"by":"start-2"},
+   "later": false
+  },
+  {
+   "enemy": "enemy-3",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":4868,"by":"start-2"},
+   "later": true
+  },
+  {
+   "enemy": "enemy-4",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":5161,"by":"start-2"},
+   "later": true
+  },
+  {
+   "enemy": "enemy-5",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":5414,"by":"start-2"},
+   "later": true
+  }
+ ],
+ "correspondence": [
+  {"key":"start-1","kind":"lance","original":1,"ghost":1},
+  {"key":"start-2","kind":"lance","original":2,"ghost":2},
+  {"key":"start-3","kind":"well","original":3,"ghost":3},
+  {"key":"enemy-1","kind":"carrier","original":4,"ghost":4},
+  {"key":"enemy-2","kind":"carrier","original":5,"ghost":5},
+  {"key":"enemy-3","kind":"carrier","original":6,"ghost":6},
+  {"key":"enemy-4","kind":"carrier","original":7,"ghost":7},
+  {"key":"enemy-5","kind":"carrier","original":8,"ghost":8},
+  {"key":"enemy-6","kind":"carrier","original":null,"ghost":9},
+  {"key":"enemy-7","kind":"carrier","original":null,"ghost":10},
+  {"key":"enemy-8","kind":"carrier","original":null,"ghost":11},
+  {"key":"enemy-9","kind":"carrier","original":null,"ghost":12}
+ ]
+}

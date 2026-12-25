@@ -1,6 +1,6 @@
 import type { BuildKind, EnemyKind } from './config';
-import { TICK_RATE } from './config';
-import { GATES, closedGates, gateStates, type GateName } from './observe';
+import { TICK_RATE, isWeapon } from './config';
+import { GATES, closedGates, gateStates, slowed, type GateName } from './observe';
 import type { Reason, World } from './world';
 
 export interface GunSummary {
@@ -22,8 +22,32 @@ export interface GunSummary {
     together: Record<string, number>;
   };
   targets: { acquired: number; switched: number; /** Switches made because the old target was gone. */ forced: number; released: number };
+  /**
+   * Ticks spent slowed by wells. These are things that were so at the same time, not a finding that the well
+   * was to blame: some of the turning would have been needed anyway.
+   */
+  drag: {
+    /** Standing in a field. */
+    ticks: number;
+    /** Charged, with a clear shot, and still turning toward it slowly. */
+    aiming: number;
+    /** Charged, and stopped by a plate that was itself turning slowly. */
+    behindPlate: number;
+    /** Rounds that lost a tick or more on the way. */
+    lateRounds: number;
+  };
   /** Ticks of first opportunities; null = never. */
   first: { target: number | null; ready: number | null; heldByArmor: number | null; clearLine: number | null; shot: number | null; damage: number | null };
+}
+
+export interface WellSummary {
+  unit: number;
+  cell: { c: number; r: number };
+  /** Ticks on which its field was in force. */
+  ticks: number;
+  /** Different enemies it slowed, and the ticks that adds up to over all of them. */
+  enemies: number;
+  enemyTicks: number;
 }
 
 export interface Fate {
@@ -50,6 +74,7 @@ export interface RunSummary {
   damage: number;
   leaked: { enemy: number; index: number; kind: EnemyKind; tick: number }[];
   guns: GunSummary[];
+  wells: WellSummary[];
 }
 
 /** Adds up a run while it is played. Reads the world after each tick and never writes to it. */
@@ -57,6 +82,7 @@ export class Tally {
   readonly fates: Fate[] = [];
   private readonly guns = new Map<number, GunSummary>();
   private readonly byEnemy = new Map<number, Fate>();
+  private readonly wells = new Map<number, WellSummary & { met: Set<number> }>();
   private tick = -1;
   private seen = 0;
 
@@ -65,7 +91,10 @@ export class Tally {
     const events = fresh ? w.events : w.events.slice(this.seen);
     this.tick = w.tick;
     this.seen = w.events.length;
-    for (const u of w.units) if (u.kind !== 'barricade' && !this.guns.has(u.id)) this.guns.set(u.id, blank(u.id, u.kind));
+    for (const u of w.units) {
+      if (isWeapon(u.kind) && !this.guns.has(u.id)) this.guns.set(u.id, blank(u.id, u.kind));
+      if (u.kind === 'well' && !this.wells.has(u.id)) this.wells.set(u.id, { unit: u.id, cell: { c: u.c, r: u.r }, ticks: 0, enemies: 0, enemyTicks: 0, met: new Set() });
+    }
     const gone = (enemy: number): boolean => this.byEnemy.get(enemy)?.fate !== 'standing';
     for (const e of events) {
       if (e.type === 'spawn') {
@@ -81,7 +110,12 @@ export class Tally {
         g.impacts[e.part]++;
         g.damage += e.damage;
         if (e.damage > 0) g.first.damage ??= e.tick;
-      } else if (e.type === 'wall' || e.type === 'spent') this.guns.get(e.source)!.missed++;
+        if (e.late >= 1) g.drag.lateRounds++;
+      } else if (e.type === 'wall' || e.type === 'spent') {
+        const g = this.guns.get(e.source)!;
+        g.missed++;
+        if (e.late >= 1) g.drag.lateRounds++;
+      }
       else if (e.type === 'shot') {
         const g = this.guns.get(e.source)!;
         g.shots++;
@@ -96,7 +130,17 @@ export class Tally {
         }
       }
     }
+    if (fresh && w.tick) {
+      for (const f of w.fields) this.wells.get(f.source)!.ticks++;
+      for (const e of w.enemies) for (const id of e.motion.sources) {
+        const well = this.wells.get(id)!;
+        well.enemies = well.met.add(e.id).size;
+        well.enemyTicks++;
+      }
+    }
     for (const u of w.units) {
+      const well = this.wells.get(u.id);
+      if (well) well.cell = { c: u.c, r: u.r };
       const g = this.guns.get(u.id);
       if (!g) continue;
       g.cell = { c: u.c, r: u.r };
@@ -107,6 +151,12 @@ export class Tally {
       for (const k of GATES) if (states[k] === false) byGate[k]++;
       const key = closedGates(u.gate).join('+') || 'none';
       together[key] = (together[key] ?? 0) + 1;
+      if (slowed(u.motion)) {
+        g.drag.ticks++;
+        if (states.charged && states.path && !states.aligned) g.drag.aiming++;
+      }
+      const plate = u.blocker === null || !states.charged ? undefined : w.enemies.find((e) => e.id === u.blocker)?.motion;
+      if (plate && slowed(plate) && Math.abs(plate.owed) > 1e-9) g.drag.behindPlate++;
       if (states.target) {
         g.first.target ??= w.tick;
         if (states.charged) g.first.ready ??= w.tick;
@@ -124,7 +174,7 @@ export class Tally {
       spawned: w.spawned, kills: w.kills, leaks: w.leaks, standing: w.enemies.length,
       shots: sum((g) => g.shots), damage: sum((g) => g.damage),
       leaked: this.fates.filter((f) => f.fate === 'leaked').map(({ enemy, index, kind, tick }) => ({ enemy, index, kind, tick: tick! })),
-      guns,
+      guns, wells: [...this.wells.values()].map(({ unit, cell, ticks, enemies, enemyTicks }) => ({ unit, cell, ticks, enemies, enemyTicks })),
     };
   }
 }
@@ -133,5 +183,6 @@ const blank = (unit: number, kind: BuildKind): GunSummary => ({
   unit, kind, cell: { c: 0, r: 0 }, shots: 0, damage: 0, kills: 0, impacts: { body: 0, shield: 0 }, missed: 0,
   waiting: { byReason: {}, byGate: { deployed: 0, charged: 0, target: 0, path: 0, aligned: 0 }, together: {} },
   targets: { acquired: 0, switched: 0, forced: 0, released: 0 },
+  drag: { ticks: 0, aiming: 0, behindPlate: 0, lateRounds: 0 },
   first: { target: null, ready: null, heldByArmor: null, clearLine: null, shot: null, damage: null },
 });

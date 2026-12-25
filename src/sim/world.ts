@@ -1,8 +1,9 @@
 import { uniform } from '../random/identity';
 import {
-  CONFIG, DT, TICK_RATE,
+  CONFIG, DT, TICK_RATE, isWeapon,
   type BuildKind, type Config, type EnemyKind, type WeaponKind, type WeaponSpec,
 } from './config';
+import { dragAt, travel, union, type Field } from './field';
 import { rayArc, rayDisc, rotateToward, wrap } from './geometry';
 import {
   HEIGHT, blockedBy, centre, flowField, placementProblem, rayWall, waypoint,
@@ -10,6 +11,23 @@ import {
 } from './grid';
 
 /* ---------- authoritative state ---------- */
+
+/**
+ * What drag did to a body on the last tick, written down as the rules applied it. A label: no rule reads it, and
+ * the digest leaves it out. Bodies that nothing slowed have no sources.
+ */
+export interface Motion {
+  /** Share of its ordinary speed: 1 = unhindered, null = it was not going anywhere. */
+  move: number | null;
+  /** The same for a gun's traverse or a carrier's plate. null = nothing on it turns. */
+  turn: number | null;
+  /** Signed angle still to turn when this tick's turning was done, in radians. */
+  owed: number;
+  /** The wells that slowed it, in build order. */
+  sources: number[];
+}
+
+const STILL: Motion = { move: null, turn: null, owed: 0, sources: [] };
 
 export interface Threat {
   source: number;
@@ -33,6 +51,7 @@ export interface Enemy {
   threats: Threat[];
   /** Attacker the plate is turning toward, or null when facing the direction of travel. */
   focus: number | null;
+  motion: Motion;
 }
 
 export type Reason = 'moving' | 'building' | 'no-target' | 'charging' | 'shield' | 'aiming' | 'firing' | 'inert';
@@ -52,6 +71,7 @@ export interface Gate {
   reason: Reason;
 }
 
+/** A schedule in ticks. Drag on the way makes all of it slip by the time lost, so it can hold fractions. */
 export interface Transit {
   kind: 'moving' | 'building';
   fromX: number;
@@ -77,6 +97,9 @@ export interface Unit {
   lastShot: number;
   transit: Transit | null;
   gate: Gate;
+  motion: Motion;
+  /** Whose armor stopped the traced shot, when gate.path is 'shield'. A label, like motion. */
+  blocker: number | null;
 }
 
 export interface Projectile {
@@ -90,6 +113,9 @@ export interface Projectile {
   vy: number;
   damage: number;
   left: number;
+  /** Labels, like the shot: the drag on it this tick, and the ticks it has lost to drag so far. */
+  motion: Motion;
+  late: number;
 }
 
 /** Stages of a tick, in order. 'orders' is the gap between ticks, after the named tick has finished. */
@@ -105,13 +131,15 @@ export type Fact =
   | { type: 'leak'; enemy: number; x: number; y: number }
   | { type: 'focus'; enemy: number; from: number | null; to: number | null; /** Remembered threat of each at the decision. */ held: number; rival: number }
   | { type: 'deployed'; unit: number }
+  /** Drag took hold of a machine or an enemy, passed to other wells, or let go (no sources). `was` lists the wells before. `speed` is the share left. */
+  | { type: 'drag'; unit: number | null; enemy: number | null; speed: number; sources: number[]; was: number[] }
   | { type: 'target'; unit: number; from: number | null; to: number | null; pass: number }
   | { type: 'gate'; unit: number; pass: number; was: Reason; reason: Reason; deployed: boolean; charged: boolean; target: number | null; path: Gate['path']; aligned: boolean; fired: boolean; blocker: number | null }
   | { type: 'shot'; shot: string; source: number; weapon: WeaponKind; target: number; projectile: number | null; /** Damage the gate expected to deliver. */ expected: number; x0: number; y0: number; x1: number; y1: number }
-  | { type: 'impact'; shot: string; source: number; weapon: WeaponKind; enemy: number; part: 'body' | 'shield'; x: number; y: number; damage: number; carried: boolean }
-  | { type: 'wall'; shot: string; source: number; x: number; y: number }
+  | { type: 'impact'; shot: string; source: number; weapon: WeaponKind; enemy: number; part: 'body' | 'shield'; x: number; y: number; damage: number; carried: boolean; /** Ticks lost to drag on the way. */ late: number }
+  | { type: 'wall'; shot: string; source: number; x: number; y: number; late: number }
   /** A projectile flew its full distance and met nothing. */
-  | { type: 'spent'; shot: string; source: number; x: number; y: number }
+  | { type: 'spent'; shot: string; source: number; x: number; y: number; late: number }
   | { type: 'kill'; shot: string; enemy: number; kind: EnemyKind; source: number; x: number; y: number }
   | { type: 'order'; unit: number; action: 'place' | 'move' }
   | { type: 'outcome'; outcome: 'won' | 'lost' };
@@ -216,6 +244,8 @@ export interface World {
   enemies: Enemy[];
   projectiles: Projectile[];
   flow: Flow;
+  /** Drag in force during the current tick, from the wells that stood deployed when it began. */
+  fields: Field[];
   spawned: number;
   nextId: number;
   budget: number;
@@ -235,7 +265,7 @@ export function createWorld(setup: Setup): World {
   const config = setup.config ?? CONFIG;
   const w: World = {
     config, setup, tick: 0, phase: 'orders', units: [], enemies: [], projectiles: [],
-    flow: flowField(blockedBy([])), spawned: 0, nextId: 1, budget: setup.budget,
+    flow: flowField(blockedBy([])), fields: [], spawned: 0, nextId: 1, budget: setup.budget,
     integrity: setup.integrity, kills: 0, leaks: 0, outcome: 'running', events: [], log: [],
   };
   for (const item of setup.layout) {
@@ -250,7 +280,7 @@ export function createWorld(setup: Setup): World {
 }
 
 export function chargeTicks(w: Pick<World, 'config' | 'setup'>, kind: BuildKind): number {
-  if (kind === 'barricade') return 0;
+  if (!isWeapon(kind)) return 0;
   const seconds = kind === 'lance' ? w.setup.lanceRecharge ?? w.config.weapons.lance.recharge : w.config.weapons[kind].recharge;
   return Math.max(1, Math.round(seconds * TICK_RATE));
 }
@@ -259,7 +289,7 @@ function addUnit(w: World, kind: BuildKind, c: number, r: number, facing: number
   const unit: Unit = {
     id: w.nextId++, kind, c, r, x: centre(c), y: centre(r), barrel: wrap((facing * Math.PI) / 4),
     charge: 0, chargeTicks: chargeTicks(w, kind), shots: 0, lastShot: -1e6, transit: null,
-    gate: kind === 'barricade' ? { ...IDLE, reason: 'inert' } : IDLE,
+    gate: isWeapon(kind) ? IDLE : { ...IDLE, reason: 'inert' }, motion: STILL, blocker: null,
   };
   w.units.push(unit);
   return unit;
@@ -267,6 +297,16 @@ function addUnit(w: World, kind: BuildKind, c: number, r: number, facing: number
 
 function emit(w: World, fact: Fact): void {
   w.events.push({ ...fact, tick: w.tick, phase: w.phase });
+}
+
+/** Writes down what drag did, and reports it only when other wells are doing it than on the tick before. */
+function note(w: World, body: Unit | Enemy, motion: Motion): void {
+  const was = body.motion.sources;
+  body.motion = motion;
+  if (was.join() === motion.sources.join()) return;
+  const speed = Math.min(1, ...w.fields.filter((f) => motion.sources.includes(f.source)).map((f) => f.multiplier));
+  const machine = 'barrel' in body;
+  emit(w, { type: 'drag', unit: machine ? body.id : null, enemy: machine ? null : body.id, speed, sources: motion.sources, was });
 }
 
 /* ---------- live orders ---------- */
@@ -319,13 +359,14 @@ export function issue(w: World, o: Order): string | null {
 /* ---------- one tick ---------- */
 
 /**
- * Update order (docs/ARCHITECTURE.md): spawn, walk, shields, transit, projectiles, weapons, outcome.
+ * Update order (docs/ARCHITECTURE.md): fields, spawn, walk, shields, transit, projectiles, weapons, outcome.
  * Weapons run last, so every gate describes the same finished world that the frame shows.
  */
 export function step(w: World, probe?: Probe): void {
   if (w.outcome !== 'running') return;
   w.tick++;
   w.events = [];
+  w.fields = activeFields(w.config, w.units);
   for (const [phase, run] of PHASES) {
     w.phase = phase;
     run(w, probe);
@@ -337,6 +378,12 @@ const PHASES: [Phase, (w: World, probe?: Probe) => void][] = [
   ['spawn', spawn], ['walk', walk], ['shields', turnShields], ['transit', advanceTransit],
   ['projectiles', flyProjectiles], ['weapons', runWeapons], ['outcome', settle],
 ];
+
+/** One well, one circle. A well that is under construction or on the move has none, nor one that lands during this tick. */
+export const fieldOf = (config: Config, well: Pick<Unit, 'id' | 'x' | 'y'>): Field =>
+  ({ source: well.id, x: well.x, y: well.y, radius: config.well.radius, multiplier: 1 - config.well.strength });
+export const activeFields = (config: Config, units: readonly Pick<Unit, 'id' | 'kind' | 'x' | 'y' | 'transit'>[]): Field[] =>
+  units.filter((u) => u.kind === 'well' && !u.transit).map((u) => fieldOf(config, u));
 
 function spawn(w: World): void {
   for (; w.spawned < w.setup.spawns.length; w.spawned++) {
@@ -350,7 +397,7 @@ function spawn(w: World): void {
       id: w.nextId++, kind: s.kind, x, y, px: x, py: y, heading: -Math.PI / 2, lane,
       health: spec.health, maxHealth: spec.health,
       speed: s.kind === 'carrier' ? w.setup.carrierSpeed ?? spec.speed : spec.speed,
-      shield: -Math.PI / 2, threats: [], focus: null,
+      shield: -Math.PI / 2, threats: [], focus: null, motion: STILL,
     };
     w.enemies.push(enemy);
     emit(w, { type: 'spawn', enemy: enemy.id, kind: s.kind, index: w.spawned });
@@ -365,7 +412,9 @@ function walk(w: World): void {
     const dx = goal.x - e.x;
     const dy = goal.y - e.y;
     const d = Math.hypot(dx, dy);
-    const s = e.speed * DT;
+    const stride = e.speed * DT;
+    const went = travel(w.fields, e.x, e.y, d > 0 ? (dx / d) * stride : 0, d > 0 ? (dy / d) * stride : 0);
+    const s = stride * went.share;
     if (d > 1e-6) e.heading = Math.atan2(dy, dx);
     if (d <= s) {
       e.x = goal.x;
@@ -374,6 +423,7 @@ function walk(w: World): void {
       e.x += (dx / d) * s;
       e.y += (dy / d) * s;
     }
+    note(w, e, { move: went.share, turn: null, owed: 0, sources: went.sources });
     if (e.y < -10) {
       e.health = 0;
       w.leaks++;
@@ -398,7 +448,10 @@ function turnShields(w: World): void {
     const shield = w.config.enemies[e.kind].shield;
     if (!shield) continue;
     if (e.focus !== was) emit(w, { type: 'focus', enemy: e.id, from: was, to: e.focus, held: held?.value ?? 0, rival: top?.value ?? 0 });
-    e.shield = rotateToward(e.shield, desiredShield(w, e), shield.turn * DT);
+    const { multiplier, sources } = dragAt(w.fields, e.x, e.y);
+    const desired = desiredShield(w, e);
+    e.shield = rotateToward(e.shield, desired, shield.turn * DT * multiplier);
+    note(w, e, { ...e.motion, turn: multiplier, owed: wrap(desired - e.shield), sources: union(e.motion.sources, sources) });
   }
 }
 
@@ -407,10 +460,20 @@ export function desiredShield(w: World, e: Enemy): number {
   return u ? Math.atan2(u.y - e.y, u.x - e.x) : e.heading;
 }
 
+/** Carrying a machine is movement like any other, so drag on the way delays it. Setting it up afterward is not. */
 function advanceTransit(w: World): void {
   for (const u of w.units) {
-    const t = u.transit;
+    let t = u.transit;
     if (!t) continue;
+    const span = t.arrive - t.start;
+    let motion = STILL;
+    if (w.tick - 1 < t.arrive) {
+      const { share, sources } = travel(w.fields, u.x, u.y, (centre(u.c) - t.fromX) / span, (centre(u.r) - t.fromY) / span);
+      const lost = 1 - share;
+      if (lost > 0) t = u.transit = { ...t, start: t.start + lost, arrive: t.arrive + lost, end: t.end + lost };
+      motion = { ...STILL, move: share, sources };
+    }
+    note(w, u, motion);
     const f = t.arrive > t.start ? Math.min(1, (w.tick - t.start) / (t.arrive - t.start)) : 1;
     u.x = t.fromX + (centre(u.c) - t.fromX) * f;
     u.y = t.fromY + (centre(u.r) - t.fromY) * f;
@@ -438,14 +501,17 @@ interface Blow {
   y: number;
   /** Leftover damage that already passed through another body. */
   carried: boolean;
+  late: number;
 }
 
+const hundredths = (x: number): number => Math.round(x * 100) / 100;
+
 function strike(w: World, e: Enemy, b: Blow): void {
-  const { shot, source: { id: source, kind }, x, y, carried } = b;
+  const { shot, source: { id: source, kind }, x, y, carried, late } = b;
   const dealt = Math.min(b.damage, e.health);
   e.health -= dealt;
   threaten(w, e, source, dealt, 0);
-  emit(w, { type: 'impact', shot, source, weapon: kind as WeaponKind, enemy: e.id, part: 'body', x, y, damage: dealt, carried });
+  emit(w, { type: 'impact', shot, source, weapon: kind as WeaponKind, enemy: e.id, part: 'body', x, y, damage: dealt, carried, late });
   if (e.health <= 0) {
     w.kills++;
     emit(w, { type: 'kill', shot, enemy: e.id, kind: e.kind, source, x: e.x, y: e.y });
@@ -453,17 +519,21 @@ function strike(w: World, e: Enemy, b: Blow): void {
 }
 
 function absorb(w: World, e: Enemy, b: Blow): void {
-  const { shot, source: { id: source, kind }, x, y, carried } = b;
+  const { shot, source: { id: source, kind }, x, y, carried, late } = b;
   threaten(w, e, source, 0, b.damage);
-  emit(w, { type: 'impact', shot, source, weapon: kind as WeaponKind, enemy: e.id, part: 'shield', x, y, damage: 0, carried });
+  emit(w, { type: 'impact', shot, source, weapon: kind as WeaponKind, enemy: e.id, part: 'shield', x, y, damage: 0, carried, late });
 }
 
 /** Swept in the target's moving frame, so nothing tunnels between ticks. */
 function flyProjectiles(w: World): void {
   const kept: Projectile[] = [];
   for (const p of w.projectiles) {
-    const dx = p.vx * DT;
-    const dy = p.vy * DT;
+    const went = travel(w.fields, p.x, p.y, p.vx * DT, p.vy * DT);
+    const dx = p.vx * DT * went.share;
+    const dy = p.vy * DT * went.share;
+    p.motion = { ...STILL, move: went.share, sources: went.sources };
+    p.late += 1 - went.share;
+    const late = hundredths(p.late);
     let best = rayWall(p.x, p.y, dx, dy, 1);
     let hit: { e: Enemy; part: 'body' | 'shield' } | null = null;
     for (const e of w.enemies) {
@@ -477,8 +547,8 @@ function flyProjectiles(w: World): void {
     if (best <= 1) {
       const x = p.x + dx * best;
       const y = p.y + dy * best;
-      const blow = { shot: p.shot, source: w.units.find((u) => u.id === p.source)!, damage: p.damage, x, y, carried: false };
-      if (!hit) emit(w, { type: 'wall', shot: p.shot, source: p.source, x, y });
+      const blow = { shot: p.shot, source: w.units.find((u) => u.id === p.source)!, damage: p.damage, x, y, carried: false, late };
+      if (!hit) emit(w, { type: 'wall', shot: p.shot, source: p.source, x, y, late });
       else (hit.part === 'shield' ? absorb : strike)(w, hit.e, blow);
       continue;
     }
@@ -486,7 +556,7 @@ function flyProjectiles(w: World): void {
     p.y += dy;
     p.left -= Math.hypot(dx, dy);
     if (p.left > 0) kept.push(p);
-    else emit(w, { type: 'spent', shot: p.shot, source: p.source, x: p.x, y: p.y });
+    else emit(w, { type: 'spent', shot: p.shot, source: p.source, x: p.x, y: p.y, late });
   }
   w.projectiles = kept;
   w.enemies = w.enemies.filter((e) => e.health > 0);
@@ -544,7 +614,10 @@ export function traceShot(w: World, ox: number, oy: number, angle: number, damag
   return trace;
 }
 
-/** Where to point: at the body for rays, at the intercept for projectiles. */
+/**
+ * Where to point: at the body for rays, at the intercept for projectiles. A gun leads an enemy by the speed it
+ * sees, and trusts its own rounds to fly at full speed: no gun knows about wells.
+ */
 function bearing(u: Unit, spec: WeaponSpec, e: Enemy): number {
   let tx = e.x;
   let ty = e.y;
@@ -664,7 +737,7 @@ function fire(w: World, u: Unit, expected: number): boolean {
   if (spec.projectileSpeed) {
     const id = w.nextId++;
     w.projectiles.push({
-      id, shot, source: u.id, x: u.x, y: u.y, damage: spec.damage, left: spec.range * 1.15,
+      id, shot, source: u.id, x: u.x, y: u.y, damage: spec.damage, left: spec.range * 1.15, motion: STILL, late: 0,
       vx: Math.cos(u.barrel) * spec.projectileSpeed, vy: Math.sin(u.barrel) * spec.projectileSpeed,
     });
     emit(w, { ...said, projectile: id, x1: x0, y1: y0 });
@@ -674,10 +747,10 @@ function fire(w: World, u: Unit, expected: number): boolean {
   emit(w, { ...said, projectile: null, x1: trace.stop.x, y1: trace.stop.y });
   let left = spec.damage;
   trace.hits.forEach((h, i) => {
-    strike(w, h.enemy, { shot, source: u, damage: h.damage, x: h.x, y: h.y, carried: i > 0 });
+    strike(w, h.enemy, { shot, source: u, damage: h.damage, x: h.x, y: h.y, carried: i > 0, late: 0 });
     left -= h.damage;
   });
-  if (trace.stop.kind === 'shield') absorb(w, trace.stop.enemy!, { shot, source: u, damage: left, x: trace.stop.x, y: trace.stop.y, carried: trace.hits.length > 0 });
+  if (trace.stop.kind === 'shield') absorb(w, trace.stop.enemy!, { shot, source: u, damage: left, x: trace.stop.x, y: trace.stop.y, carried: trace.hits.length > 0, late: 0 });
   return trace.hits.length > 0;
 }
 
@@ -688,18 +761,22 @@ function fire(w: World, u: Unit, expected: number): boolean {
  * resolve in build order. Targets are chosen once a tick: only a gun whose target is gone chooses again.
  */
 function runWeapons(w: World, probe?: Probe): void {
-  const guns = w.units.filter((u) => u.kind !== 'barricade');
+  const guns = w.units.filter((u) => isWeapon(u.kind));
   /** Each gun's last reading, so that a change is reported by the evaluation that saw it. */
   const last = new Map(guns.map((u) => [u, u.gate]));
   for (const u of guns) {
     if (u.transit) {
       u.gate = offline(u);
+      u.blocker = null;
       continue;
     }
     const spec = w.config.weapons[u.kind as WeaponKind];
     u.charge = Math.min(u.chargeTicks, u.charge + 1);
     const target = chooseTarget(w, u, spec, 0, probe);
-    if (target) u.barrel = rotateToward(u.barrel, bearing(u, spec, target), spec.traverse * DT);
+    const { multiplier, sources } = dragAt(w.fields, u.x, u.y);
+    const aim = target ? bearing(u, spec, target) : u.barrel;
+    if (target) u.barrel = rotateToward(u.barrel, aim, spec.traverse * DT * multiplier);
+    note(w, u, { move: null, turn: multiplier, owed: wrap(aim - u.barrel), sources });
     retarget(w, u, target?.id ?? null, 0);
     u.gate = { ...u.gate, target: target?.id ?? null, fired: false };
   }
@@ -718,6 +795,7 @@ function runWeapons(w: World, probe?: Probe): void {
       noteGate(w, u, last.get(u)!, verdict, pass);
       if (probe?.wants(u.id)) probe.evaluation(u.id, { pass, ...verdict });
       last.set(u, (u.gate = verdict.gate));
+      u.blocker = verdict.gate.block ? verdict.evidence!.stop.enemy : null;
       if (!u.gate.fired) continue;
       waiting.delete(u);
       if (!fire(w, u, verdict.evidence!.delivered)) continue;

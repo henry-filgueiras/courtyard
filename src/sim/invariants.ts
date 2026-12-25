@@ -1,4 +1,5 @@
 import { closedGates } from './observe';
+import { isWeapon } from './config';
 import { evaluateGate, type World } from './world';
 
 export interface Violation {
@@ -15,7 +16,7 @@ export interface Violation {
 export function checkTick(w: World): Violation[] {
   const found: Violation[] = [];
   for (const u of w.units) {
-    if (u.kind === 'barricade') continue;
+    if (!isWeapon(u.kind)) continue;
     const say = (rule: Violation['rule'], detail: string): void => void found.push({ tick: w.tick, unit: u.id, rule, detail });
     const g = u.gate;
     const closed = closedGates(g);

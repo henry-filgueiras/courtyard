@@ -27,7 +27,7 @@ describe('run recipes', () => {
   it('report a wrong version, changed tuning and hostile input readably', () => {
     const good = JSON.parse(played());
     const bad = (over: object) => () => parseRecipe(JSON.stringify({ ...good, ...over }));
-    expect(bad({ version: 1 })).toThrow(/version 1; this build runs version 3/);
+    expect(bad({ version: 1 })).toThrow(/version 1; this build runs version 4/);
     expect(parseRecipe(JSON.stringify({ ...good, config: 'old' })).warning).toMatch(/Tuning differs/);
     expect(() => parseRecipe('alert(1)')).toThrow(/not valid JSON/);
     expect(() => parseRecipe('x'.repeat(MAX_RECIPE_BYTES + 1))).toThrow(/too large/);

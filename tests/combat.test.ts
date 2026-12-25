@@ -21,7 +21,7 @@ function put(w: World, x: number, y: number, over: Partial<Enemy> = {}): Enemy {
   const health = w.config.enemies[kind].health;
   const e: Enemy = {
     id: w.nextId++, kind, x, y, px: x, py: y, heading: -Math.PI / 2, lane: 0, health, maxHealth: health,
-    speed: 0, shield: -Math.PI / 2, threats: [], focus: null, ...over,
+    speed: 0, shield: -Math.PI / 2, threats: [], focus: null, motion: { move: 1, turn: 1, owed: 0, sources: [] }, ...over,
   };
   w.enemies.push(e);
   return e;

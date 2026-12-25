@@ -1,14 +1,14 @@
 import { digest } from '../random/identity';
 import type { BuildKind, EnemyKind } from './config';
 import { TICK_RATE } from './config';
-import { desiredShield, type Gate, type SimEvent, type Transit, type World } from './world';
+import { desiredShield, type Gate, type SimEvent, type Threat, type Transit, type World } from './world';
 
 /** Immutable picture of one finished tick. Live play and replay draw from the same frames. */
 export interface Frame {
   tick: number;
   units: UnitView[];
   enemies: EnemyView[];
-  projectiles: { id: number; x: number; y: number; vx: number; vy: number }[];
+  projectiles: { id: number; shot: string; x: number; y: number; vx: number; vy: number }[];
   events: SimEvent[];
   budget: number;
   integrity: number | null;
@@ -46,6 +46,8 @@ export interface EnemyView {
   desired: number;
   focus: number | null;
   threat: number;
+  /** Remembered attackers after this tick's impacts. The focus was decided before them. */
+  threats: Threat[];
 }
 
 export function capture(w: World): Frame {
@@ -60,8 +62,9 @@ export function capture(w: World): Frame {
       id: e.id, kind: e.kind, x: e.x, y: e.y, heading: e.heading, health: e.health, maxHealth: e.maxHealth,
       shield: e.shield, desired: desiredShield(w, e), focus: e.focus,
       threat: e.threats.find((t) => t.source === e.focus)?.value ?? 0,
+      threats: e.threats.map((t) => ({ ...t })),
     })),
-    projectiles: w.projectiles.map(({ id, x, y, vx, vy }) => ({ id, x, y, vx, vy })),
+    projectiles: w.projectiles.map(({ id, shot, x, y, vx, vy }) => ({ id, shot, x, y, vx, vy })),
     events: w.events,
     budget: w.budget, integrity: w.integrity, kills: w.kills, leaks: w.leaks,
     remaining: w.setup.spawns.length - w.spawned + w.enemies.length,
@@ -71,5 +74,7 @@ export function capture(w: World): Frame {
 
 /** Fingerprint of the full authoritative state, for checking reproductions. */
 export function worldDigest(w: World): string {
-  return digest(JSON.stringify([w.tick, w.units, w.enemies, w.projectiles, w.budget, w.integrity, w.kills, w.leaks, w.outcome]));
+  // Listed by hand: labels such as a projectile's shot are not state, and old recipes must keep verifying.
+  const projectiles = w.projectiles.map(({ id, source, x, y, damage, left, vx, vy }) => ({ id, source, x, y, damage, left, vx, vy }));
+  return digest(JSON.stringify([w.tick, w.units, w.enemies, projectiles, w.budget, w.integrity, w.kills, w.leaks, w.outcome]));
 }

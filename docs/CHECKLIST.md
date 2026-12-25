@@ -7,6 +7,10 @@
 - [x] Conspirator lab, paired assaults, 5,000-tuple diagnostic
 - [x] Run recipes with validation and digest check
 - [x] Optional mechanic: leftover Lance damage
+- [x] Observation interface (`?debug=1`), flight recorder, diagnostic bundle
+- [x] Headless runner with summaries, explanations and invariant report
+- [x] Ghost Trials: one changed start, synchronized overlay and A/B, bookmarks, export
+- [ ] Re-evaluate waiting guns after a wound (needs a `SIM_VERSION` bump)
 - [ ] Physical iPad pass (needs a person with an iPad)
 
 Deliberately not built: spotter, economy tree, sound, service worker.

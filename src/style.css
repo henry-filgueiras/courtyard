@@ -9,6 +9,7 @@
   --ice: #8be4f7;
   --amber: #ffb454;
   --coral: #ff6f69;
+  --spectre: #c4b5fd;
   --series-a: #2f9fc0;
   --series-b: #d0842a;
   --type: 'DIN Alternate', 'Avenir Next', Bahnschrift, 'Segoe UI', system-ui, sans-serif;
@@ -107,7 +108,7 @@ textarea { width: 100%; margin: 12px 0 8px; font: 12px/1.4 ui-monospace, Menlo, 
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-top: 8px; }
 .keys dt { color: var(--ice); }
 .keys dd { margin: 0; }
-.readout { min-height: 2.8em; font-variant-numeric: tabular-nums; }
+.said, .readout { min-height: 2.8em; font-variant-numeric: tabular-nums; }
 
 /* lab */
 .lab .row { margin: 10px 0 14px; }
@@ -203,6 +204,41 @@ figcaption { font-size: 13px; margin-bottom: 4px; }
 .bad .ghost-cell { fill: #8ea6b820; stroke: var(--soft); }
 .bad .ghost { opacity: 0.25; }
 .ghost-text { fill: var(--ink); font: 700 15px var(--type); paint-order: stroke; stroke: var(--ground); stroke-width: 5px; stroke-linejoin: round; }
+
+/* ghost trials: the alternative is drawn in one pale hue, dashed, and only where it differs */
+.trial-stage { position: absolute; inset: 0; background: var(--ground); }
+.board.spectral { pointer-events: none; }
+.spectral :is(.grid, .cross, .wall, .wall-edge, .gate-out, .gate-in, .layer-pips, .layer-route, .moat, .palm-edge, .range) { display: none; }
+.board.spectral :is(path, circle, rect) { stroke: var(--spectre); fill: none; }
+.board.spectral :is(.plinth, .housing, .hull, .plate) { stroke-dasharray: 4 3; }
+.board.spectral :is(.core, .round, .charge, .packet) { fill: var(--spectre); stroke: none; opacity: 0.45; }
+.board.spectral .sector { fill: var(--spectre); stroke: none; }
+.board.spectral .palm-pad { fill: var(--spectre); }
+.board.spectral .tie { stroke-dasharray: 1 5; stroke-linecap: round; stroke-width: 1.6; }
+.board.spectral .absent { stroke-width: 2; stroke-linecap: round; }
+.tag { position: absolute; left: 12px; top: 8px; padding: 3px 12px; border-radius: 6px; background: #070c18d9; color: var(--ice); font-size: 13px; pointer-events: none; white-space: nowrap; }
+.trial-dock .seg { padding: 0 9px; }
+.tag.both, .tag.ghost { color: var(--spectre); }
+[data-state='compare']:has(.tag.ghost) { box-shadow: inset 0 0 0 2px #c4b5fd66; }
+.lanes { position: absolute; left: 8px; right: 8px; top: 0; width: calc(100% - 16px); height: 44px; }
+.lanes path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.lane-original { stroke: var(--ice); }
+.lane-ghost { stroke: var(--spectre); }
+.lane-marks { stroke: var(--ink); opacity: 0.3; }
+.trials .change { font-weight: 700; }
+.versus { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.versus th, .versus td { text-align: right; padding: 5px 0; font-weight: 400; border-top: 1px solid var(--line); }
+.versus tr:first-child > * { border-top: 0; }
+.versus th[scope='col'] { color: var(--ice); }
+.versus th.ghostly { color: var(--spectre); }
+.versus th[scope='row'] { text-align: left; color: var(--soft); }
+.versus .same td { color: var(--soft); }
+.versus .differs td { font-weight: 700; }
+.bookmark { white-space: normal; display: grid; gap: 2px; padding: 8px 10px; line-height: 1.3; }
+.bookmark span { color: var(--soft); }
+.warn { border-left: 3px solid var(--amber); padding: 2px 0 2px 10px; }
+.again { margin-top: 18px; }
+.trials textarea, #export-bundle-text { white-space: pre; }
 
 /* smaller landscape and portrait */
 @media (max-width: 1100px) {

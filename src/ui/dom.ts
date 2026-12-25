@@ -20,3 +20,6 @@ export function text(node: Element, value: string): void {
 export function visible(node: HTMLElement, on: boolean): void {
   if (node.hidden === on) node.hidden = !on;
 }
+
+export const button = (label: string, action: string, fn: () => void, cls = 'button', name?: string): HTMLButtonElement =>
+  h('button', { type: 'button', class: cls, 'data-action': action, 'aria-label': name ?? false, onclick: fn }, label);

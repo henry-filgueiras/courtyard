@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS, buildSetup } from '../src/scenarios';
-import { makeRecipe, parseRecipe, runRecipe } from '../src/sim/recipe';
+import { MAX_RECIPE_BYTES, makeRecipe, parseRecipe, runRecipe } from '../src/sim/recipe';
 import { createWorld, issue, step } from '../src/sim/world';
 
 const run = { encounter: 'challenge', seed: 42, assault: 3, rho: 0.8 } as const;
@@ -30,7 +30,7 @@ describe('run recipes', () => {
     expect(bad({ version: 1 })).toThrow(/version 1; this build runs version 2/);
     expect(parseRecipe(JSON.stringify({ ...good, config: 'old' })).warning).toMatch(/Tuning differs/);
     expect(() => parseRecipe('alert(1)')).toThrow(/not valid JSON/);
-    expect(() => parseRecipe('x'.repeat(300_000))).toThrow(/too large/);
+    expect(() => parseRecipe('x'.repeat(MAX_RECIPE_BYTES + 1))).toThrow(/too large/);
     expect(bad({ encounter: 'constructor' })).toThrow(/Unknown encounter/);
     expect(bad({ seed: 1.5 })).toThrow(/seed/);
     expect(bad({ rho: null })).toThrow(/rho/);

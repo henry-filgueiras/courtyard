@@ -1,0 +1,352 @@
+{
+ "format": "courtyard-comparison",
+ "version": 1,
+ "build": "88cfb14+",
+ "simulation": 2,
+ "config": "9b72bebd672a",
+ "compatible": true,
+ "problems": [],
+ "reproduced": null,
+ "change": {
+  "item": 3,
+  "machine": "lance",
+  "from": {"kind":"lance","c":6,"r":7,"facing":0},
+  "to": {"kind":"lance","c":21,"r":4,"facing":0},
+  "text": "Lance 3 starts at column 21, row 4 instead of column 6, row 7"
+ },
+ "horizon": 14400,
+ "recordedTick": 0,
+ "original": {
+  "recipe": {
+   "format": "courtyard-run",
+   "version": 2,
+   "config": "9b72bebd672a",
+   "build": "88cfb14+",
+   "encounter": "challenge",
+   "seed": 1,
+   "assault": 0,
+   "rho": 0,
+   "layout": [
+    {"kind":"rattler","c":8,"r":8,"facing":0},
+    {"kind":"rattler","c":7,"r":6,"facing":0},
+    {"kind":"lance","c":6,"r":7,"facing":0},
+    {"kind":"lance","c":5,"r":9,"facing":0}
+   ],
+   "orders": [],
+   "tick": 4243,
+   "digest": "3ddad18327bd"
+  },
+  "summary": {
+   "tick": 4243,
+   "seconds": 35.358333333333334,
+   "outcome": "lost",
+   "integrity": 0,
+   "spawned": 8,
+   "kills": 2,
+   "leaks": 3,
+   "standing": 3,
+   "shots": 386,
+   "damage": 190,
+   "leaked": [
+    {"enemy":5,"index":0,"kind":"carrier","tick":2488},
+    {"enemy":89,"index":1,"kind":"carrier","tick":3931},
+    {"enemy":132,"index":2,"kind":"carrier","tick":4243}
+   ],
+   "guns": [
+    {
+     "unit": 1,
+     "kind": "rattler",
+     "cell": {"c":8,"r":8},
+     "shots": 189,
+     "damage": 0,
+     "kills": 0,
+     "impacts": {"body":0,"shield":189},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":1353,"aiming":72,"firing":189,"charging":2629},
+      "byGate": {"deployed":0,"charged":2660,"target":1353,"path":0,"aligned":76},
+      "together": {"charged+target":31,"target":1322,"aligned":72,"none":189,"charged":2625,"charged+aligned":4}
+     },
+     "targets": {"acquired":2,"switched":1,"forced":0,"released":2},
+     "first": {"target":864,"ready":864,"heldByArmor":null,"clearLine":864,"shot":877,"damage":null}
+    },
+    {
+     "unit": 2,
+     "kind": "rattler",
+     "cell": {"c":7,"r":6},
+     "shots": 194,
+     "damage": 0,
+     "kills": 0,
+     "impacts": {"body":0,"shield":194},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":1274,"aiming":65,"firing":194,"charging":2710},
+      "byGate": {"deployed":0,"charged":2730,"target":1274,"path":0,"aligned":70},
+      "together": {"charged+target":20,"target":1254,"aligned":65,"none":194,"charged":2705,"charged+aligned":5}
+     },
+     "targets": {"acquired":2,"switched":1,"forced":0,"released":2},
+     "first": {"target":994,"ready":994,"heldByArmor":null,"clearLine":994,"shot":1011,"damage":null}
+    },
+    {
+     "unit": 3,
+     "kind": "lance",
+     "cell": {"c":6,"r":7},
+     "shots": 1,
+     "damage": 45,
+     "kills": 1,
+     "impacts": {"body":1,"shield":1},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":942,"shield":3008,"aiming":53,"firing":1,"charging":239},
+      "byGate": {"deployed":0,"charged":478,"target":942,"path":3247,"aligned":206},
+      "together": {"charged+target":239,"target":703,"path+aligned":136,"path":2872,"aligned":53,"none":1,"charged+path+aligned":17,"charged+path":222}
+     },
+     "targets": {"acquired":1,"switched":6,"forced":2,"released":1},
+     "first": {"target":864,"ready":864,"heldByArmor":864,"clearLine":2444,"shot":2587,"damage":2587}
+    },
+    {
+     "unit": 4,
+     "kind": "lance",
+     "cell": {"c":5,"r":9},
+     "shots": 2,
+     "damage": 145,
+     "kills": 1,
+     "impacts": {"body":2,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":724,"charging":513,"shield":2906,"aiming":98,"firing":2},
+      "byGate": {"deployed":0,"charged":717,"target":724,"path":3398,"aligned":322},
+      "together": {"charged+target":204,"charged+path+aligned":57,"path+aligned":157,"path":2749,"target":520,"aligned":98,"none":2,"charged+path":435,"charged+aligned":10,"charged":11}
+     },
+     "targets": {"acquired":3,"switched":8,"forced":2,"released":2},
+     "first": {"target":205,"ready":240,"heldByArmor":240,"clearLine":882,"shot":2498,"damage":2498}
+    }
+   ]
+  }
+ },
+ "ghost": {
+  "recipe": {
+   "format": "courtyard-run",
+   "version": 2,
+   "config": "9b72bebd672a",
+   "build": "88cfb14+",
+   "encounter": "challenge",
+   "seed": 1,
+   "assault": 0,
+   "rho": 0,
+   "layout": [
+    {"kind":"rattler","c":8,"r":8,"facing":0},
+    {"kind":"rattler","c":7,"r":6,"facing":0},
+    {"kind":"lance","c":21,"r":4,"facing":0},
+    {"kind":"lance","c":5,"r":9,"facing":0}
+   ],
+   "orders": [],
+   "tick": 10879,
+   "digest": "b453e3479f4e"
+  },
+  "summary": {
+   "tick": 10879,
+   "seconds": 90.65833333333333,
+   "outcome": "won",
+   "integrity": 2,
+   "spawned": 27,
+   "kills": 26,
+   "leaks": 1,
+   "standing": 0,
+   "shots": 827,
+   "damage": 4180,
+   "leaked": [
+    {"enemy":488,"index":22,"kind":"carrier","tick":10480}
+   ],
+   "guns": [
+    {
+     "unit": 1,
+     "kind": "rattler",
+     "cell": {"c":8,"r":8},
+     "shots": 426,
+     "damage": 295,
+     "kills": 9,
+     "impacts": {"body":59,"shield":338},
+     "missed": 29,
+     "waiting": {
+      "byReason": {"no-target":4334,"aiming":246,"firing":426,"charging":5873},
+      "byGate": {"deployed":0,"charged":5978,"target":4334,"path":0,"aligned":327},
+      "together": {"charged+target":105,"target":4229,"aligned":246,"none":426,"charged":5792,"charged+aligned":81}
+     },
+     "targets": {"acquired":11,"switched":15,"forced":9,"released":11},
+     "first": {"target":864,"ready":864,"heldByArmor":null,"clearLine":864,"shot":877,"damage":2421}
+    },
+    {
+     "unit": 2,
+     "kind": "rattler",
+     "cell": {"c":7,"r":6},
+     "shots": 354,
+     "damage": 150,
+     "kills": 2,
+     "impacts": {"body":30,"shield":299},
+     "missed": 25,
+     "waiting": {
+      "byReason": {"no-target":5482,"aiming":142,"firing":354,"charging":4901},
+      "byGate": {"deployed":0,"charged":4970,"target":5482,"path":0,"aligned":193},
+      "together": {"charged+target":69,"target":5413,"aligned":142,"none":354,"charged":4850,"charged+aligned":51}
+     },
+     "targets": {"acquired":8,"switched":10,"forced":6,"released":8},
+     "first": {"target":994,"ready":994,"heldByArmor":null,"clearLine":994,"shot":1011,"damage":8405}
+    },
+    {
+     "unit": 3,
+     "kind": "lance",
+     "cell": {"c":21,"r":4},
+     "shots": 29,
+     "damage": 2340,
+     "kills": 7,
+     "impacts": {"body":29,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":4680,"shield":647,"aiming":181,"firing":29,"charging":5342},
+      "byGate": {"deployed":0,"charged":6931,"target":4680,"path":2144,"aligned":786},
+      "together": {"charged+target":1589,"target":3091,"path+aligned":282,"aligned":181,"none":29,"charged":3666,"path":365,"charged+path":1353,"charged+path+aligned":144,"charged+aligned":179}
+     },
+     "targets": {"acquired":14,"switched":17,"forced":3,"released":13},
+     "first": {"target":778,"ready":778,"heldByArmor":778,"clearLine":932,"shot":1011,"damage":1011}
+    },
+    {
+     "unit": 4,
+     "kind": "lance",
+     "cell": {"c":5,"r":9},
+     "shots": 18,
+     "damage": 1395,
+     "kills": 8,
+     "impacts": {"body":18,"shield":0},
+     "missed": 0,
+     "waiting": {
+      "byReason": {"no-target":2165,"charging":3414,"shield":5035,"aiming":247,"firing":18},
+      "byGate": {"deployed":0,"charged":4541,"target":2165,"path":6810,"aligned":1422},
+      "together": {"charged+target":1127,"charged+path+aligned":350,"path+aligned":484,"path":4551,"target":1038,"aligned":247,"none":18,"charged+path":1425,"charged+aligned":341,"charged":1298}
+     },
+     "targets": {"acquired":19,"switched":39,"forced":15,"released":19},
+     "first": {"target":205,"ready":240,"heldByArmor":240,"clearLine":882,"shot":2091,"damage":2091}
+    }
+   ]
+  },
+  "refusedOrders": []
+ },
+ "bookmarks": [
+  {
+   "kind": "target",
+   "tick": 778,
+   "subject": "start-3",
+   "ids": {"original":3,"ghost":3},
+   "original": {"tick":778,"value":null,"text":"has no target"},
+   "ghost": {"tick":778,"value":"enemy-1","text":"aims at carrier no. 1"},
+   "text": "Lance 3 has no target in the original and aims at carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "shot",
+   "tick": 1011,
+   "subject": "start-3",
+   "ids": {"original":3,"ghost":3},
+   "original": {"tick":2587,"value":"enemy-5","text":"fires shot 1 at 21.56 s on runner no. 5"},
+   "ghost": {"tick":1011,"value":"enemy-1","text":"fires shot 1 at 8.43 s on carrier no. 1"},
+   "text": "Lance 3 fires shot 1 at 21.56 s on runner no. 5 in the original and fires shot 1 at 8.43 s on carrier no. 1 in the ghost."
+  },
+  {
+   "kind": "fate",
+   "tick": 1491,
+   "subject": "enemy-1",
+   "ids": {"original":5,"ghost":5},
+   "original": {"tick":2488,"value":"leaked","text":"gets through at 20.73 s"},
+   "ghost": {"tick":1491,"value":"killed","text":"is stopped by Lance 3 at 12.43 s"},
+   "text": "Carrier no. 1 gets through at 20.73 s in the original and is stopped by Lance 3 at 12.43 s in the ghost."
+  },
+  {
+   "kind": "impact",
+   "tick": 1498,
+   "subject": "start-1",
+   "ids": {"original":1,"ghost":1},
+   "original": {"tick":1498,"value":"shield enemy-1","text":"lands shot 41 on the plate of carrier no. 1"},
+   "ghost": {"tick":1532,"value":null,"text":"misses with shot 41"},
+   "text": "Rattler 1 lands shot 41 on the plate of carrier no. 1 in the original and misses with shot 41 in the ghost."
+  },
+  {
+   "kind": "focus",
+   "tick": 2362,
+   "subject": "enemy-2",
+   "ids": {"original":89,"ghost":80},
+   "original": {"tick":2362,"value":null,"text":"is unprovoked"},
+   "ghost": {"tick":2362,"value":"start-1","text":"turns its plate toward Rattler 1"},
+   "text": "Carrier no. 2 is unprovoked in the original and turns its plate toward Rattler 1 in the ghost."
+  }
+ ],
+ "fates": [
+  {
+   "enemy": "enemy-1",
+   "kind": "carrier",
+   "original": {"fate":"leaked","tick":2488,"by":null},
+   "ghost": {"fate":"killed","tick":1491,"by":"start-3"}
+  },
+  {
+   "enemy": "enemy-2",
+   "kind": "carrier",
+   "original": {"fate":"leaked","tick":3931,"by":null},
+   "ghost": {"fate":"killed","tick":2435,"by":"start-1"}
+  },
+  {
+   "enemy": "enemy-3",
+   "kind": "carrier",
+   "original": {"fate":"leaked","tick":4243,"by":null},
+   "ghost": {"fate":"killed","tick":3919,"by":"start-3"}
+  },
+  {
+   "enemy": "enemy-6",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":4476,"by":"start-1"}
+  },
+  {
+   "enemy": "enemy-7",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":4742,"by":"start-1"}
+  },
+  {
+   "enemy": "enemy-8",
+   "kind": "carrier",
+   "original": {"fate":"standing","tick":null,"by":null},
+   "ghost": {"fate":"killed","tick":4995,"by":"start-1"}
+  }
+ ],
+ "correspondence": [
+  {"key":"start-1","kind":"rattler","original":1,"ghost":1},
+  {"key":"start-2","kind":"rattler","original":2,"ghost":2},
+  {"key":"start-3","kind":"lance","original":3,"ghost":3},
+  {"key":"start-4","kind":"lance","original":4,"ghost":4},
+  {"key":"enemy-1","kind":"carrier","original":5,"ghost":5},
+  {"key":"enemy-2","kind":"carrier","original":89,"ghost":80},
+  {"key":"enemy-3","kind":"carrier","original":132,"ghost":81},
+  {"key":"enemy-4","kind":"runner","original":155,"ghost":82},
+  {"key":"enemy-5","kind":"runner","original":171,"ghost":83},
+  {"key":"enemy-6","kind":"carrier","original":342,"ghost":217},
+  {"key":"enemy-7","kind":"carrier","original":378,"ghost":254},
+  {"key":"enemy-8","kind":"carrier","original":395,"ghost":261},
+  {"key":"enemy-9","kind":"runner","original":null,"ghost":287},
+  {"key":"enemy-10","kind":"runner","original":null,"ghost":288},
+  {"key":"enemy-11","kind":"runner","original":null,"ghost":289},
+  {"key":"enemy-12","kind":"carrier","original":null,"ghost":290},
+  {"key":"enemy-13","kind":"carrier","original":null,"ghost":291},
+  {"key":"enemy-14","kind":"carrier","original":null,"ghost":292},
+  {"key":"enemy-15","kind":"carrier","original":null,"ghost":293},
+  {"key":"enemy-16","kind":"carrier","original":null,"ghost":404},
+  {"key":"enemy-17","kind":"carrier","original":null,"ghost":427},
+  {"key":"enemy-18","kind":"carrier","original":null,"ghost":450},
+  {"key":"enemy-19","kind":"runner","original":null,"ghost":471},
+  {"key":"enemy-20","kind":"carrier","original":null,"ghost":474},
+  {"key":"enemy-21","kind":"runner","original":null,"ghost":483},
+  {"key":"enemy-22","kind":"runner","original":null,"ghost":487},
+  {"key":"enemy-23","kind":"carrier","original":null,"ghost":488},
+  {"key":"enemy-24","kind":"runner","original":null,"ghost":489},
+  {"key":"enemy-25","kind":"carrier","original":null,"ghost":494},
+  {"key":"enemy-26","kind":"carrier","original":null,"ghost":512},
+  {"key":"enemy-27","kind":"carrier","original":null,"ghost":535}
+ ]
+}

@@ -11,7 +11,8 @@ Enemies walk north. You arrange machines, and they aim and fire by themselves. R
 Press Start on the default layout. Both Lances charge, show a coral palm, and wait. When the Rattlers open up, the plate swings west, the palm vanishes and a Lance fires. Then:
 
 1. Pick **Same side (a lesson)** from the layout menu. The same four machines lose.
-2. Back on **Open flank**, one breach gets through. A single two-cell move fixes it.
+2. Press **Ghost** there. Tap the upper Lance, tap the cell three to the right of the top right pillar, and run both. The ghost holds.
+3. Back on **Open flank**, one breach gets through. A single two-cell move fixes it.
 
 ## Controls
 
@@ -19,9 +20,9 @@ Press Start on the default layout. Both Lances charge, show a coral palm, and wa
 - Tap a placed machine to see why it is waiting, or to move, turn or remove it. Dragging works too.
 - During combat, a move takes simulated time and the machine is offline until it lands.
 - The timeline scrubs the last 20 seconds or so. Step moves one tick (1/120 s).
-- **Inspect** explains the selected machine, **Lab** is the probability experiment, and **Run** exports and imports reproducible recipes.
+- **Inspect** explains the selected machine, **Ghost** replays your run with one machine starting somewhere else, **Lab** is the probability experiment, and **Run** exports and imports reproducible recipes and diagnostic bundles.
 
-Links accept `?seed=42`, `?preset=flank|sameside|empty` and `?encounter=challenge|sandbox|assault`.
+Links accept `?seed=42`, `?preset=flank|sameside|empty`, `?encounter=challenge|sandbox|assault` and `?debug=1`.
 
 ## Development
 
@@ -34,6 +35,15 @@ npm run check                              # types, lint, unit tests, build
 npx playwright install chromium webkit     # once
 npm run test:e2e                           # against the last build
 ```
+
+To question a run without a browser:
+
+```sh
+npm run -s probe -- flank --explain 4@1100 # why machine 4 waited, as JSON
+npm run -s probe -- sameside --move 3:21,4 # the same battle with one Lance elsewhere
+```
+
+[docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) covers this, the `window.courtyardDebug` interface and the export formats.
 
 Every push to `main` runs the checks and browser tests; if all pass, GitHub Actions deploys `dist/` to Pages. Pull requests are checked but never deployed. The build identifier in the Run panel is the deployed commit.
 

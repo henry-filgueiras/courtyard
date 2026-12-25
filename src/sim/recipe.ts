@@ -2,7 +2,7 @@ import { ENCOUNTERS, buildSetup, type EncounterId, type RunConfig } from '../sce
 import { CONFIG_HASH, SIM_VERSION, TICK_RATE, type BuildKind } from './config';
 import { worldDigest } from './frame';
 import { COLS, ROWS } from './grid';
-import { createWorld, issue, step, type LayoutItem, type StampedOrder, type World } from './world';
+import { createWorld, issue, step, type LayoutItem, type Probe, type StampedOrder, type World } from './world';
 
 /** Everything needed to reproduce a run in this build: inputs, not outcomes, plus a fingerprint to check against. */
 export interface Recipe extends RunConfig {
@@ -17,7 +17,8 @@ export interface Recipe extends RunConfig {
   digest: string;
 }
 
-export const MAX_RECIPE_BYTES = 200_000;
+/** Room for a diagnostic bundle, which carries its recipe along with recent events. */
+export const MAX_RECIPE_BYTES = 2_000_000;
 export const MAX_ORDERS = 1000;
 export const MAX_TICKS = 15 * 60 * TICK_RATE;
 
@@ -34,7 +35,10 @@ export function makeRecipe(run: RunConfig, layout: readonly LayoutItem[], world:
 
 const KINDS: BuildKind[] = ['rattler', 'lance', 'barricade'];
 
-/** Validates untrusted text into a Recipe or throws an Error with a readable reason. Never evaluates anything. */
+/**
+ * Validates untrusted text into a Recipe or throws an Error with a readable reason. Never evaluates anything.
+ * Diagnostic bundles and comparisons are accepted for the recipe inside them.
+ */
 export function parseRecipe(text: string): { recipe: Recipe; warning: string | null } {
   if (text.length > MAX_RECIPE_BYTES) throw new Error('That file is too large to be a run recipe.');
   let raw: unknown;
@@ -43,7 +47,9 @@ export function parseRecipe(text: string): { recipe: Recipe; warning: string | n
   } catch {
     throw new Error('That is not valid JSON.');
   }
-  const o = record(raw, 'recipe');
+  let o = record(raw, 'recipe');
+  if (o.format === 'courtyard-diagnostic') o = record(o.recipe, 'recipe in this bundle');
+  else if (o.format === 'courtyard-comparison') o = record(record(o.original, 'comparison').recipe, 'recipe in this comparison');
   if (o.format !== 'courtyard-run') throw new Error('That JSON is not a Courtyard run recipe.');
   if (o.version !== SIM_VERSION) throw new Error(`This recipe is for simulation version ${String(o.version).slice(0, 20)}; this build runs version ${SIM_VERSION}.`);
   if (typeof o.encounter !== 'string' || !Object.hasOwn(ENCOUNTERS, o.encounter)) throw new Error('Unknown encounter.');
@@ -117,12 +123,12 @@ export function applyOrders(w: World, orders: readonly StampedOrder[], from: num
 }
 
 /** Runs a recipe headlessly to its recorded tick. */
-export function runRecipe(recipe: Recipe, onTick: (w: World) => void = () => {}): { world: World; exact: boolean } {
+export function runRecipe(recipe: Recipe, onTick: (w: World) => void = () => {}, probe?: Probe): { world: World; exact: boolean } {
   const world = createWorld(buildSetup(recipe, recipe.layout));
   let next = applyOrders(world, recipe.orders, 0);
   onTick(world);
   while (world.tick < recipe.tick && world.outcome === 'running') {
-    step(world);
+    step(world, probe);
     next = applyOrders(world, recipe.orders, next);
     onTick(world);
   }

@@ -9,6 +9,8 @@ const layoutOf = (id: string): LayoutItem[] => PRESETS.find((p) => p.id === id)!
 const run: RunConfig = { encounter: 'challenge', seed: 1, assault: 0, rho: 0 };
 const plan = (preset = 'flank'): Recipe => makeRecipe(run, layoutOf(preset), null, 'test');
 const FACTS = { build: 'test', frames: false } as const;
+/** For questions that are settled early in the battle. */
+const BRIEF = { ...FACTS, horizon: 1800 } as const;
 const EAST: Change = { item: 3, to: { c: 21, r: 4 } };
 
 describe('one changed start', () => {
@@ -96,15 +98,14 @@ describe('who is who', () => {
     }
     const base = makeRecipe(run, layoutOf('flank'), w, 'test');
     // Rattler 2 out of reach fires fewer rounds, so the placed barricade gets another id.
-    const moved = runTrialNow(base, { item: 2, to: { c: 1, r: 1 } }, FACTS);
+    const moved = runTrialNow(base, { item: 2, to: { c: 1, r: 1 } }, BRIEF);
     expect(moved.comparison.reproduced).toBe(true);
-    expect(moved.comparison.ghost.summary.outcome).not.toBe('running');
     expect(moved.comparison.ghost.refusedOrders).toEqual([]);
     const ghostBar = moved.ghost.roster.id('order-1')!;
     expect(ghostBar).not.toBe(bar);
     expect(moved.comparison.ghost.recipe.orders[2]).toMatchObject({ type: 'move', id: ghostBar, tick: 1500 });
     // A Lance that starts where the second barricade would go.
-    const blocked = runTrialNow(base, EAST, FACTS).comparison;
+    const blocked = runTrialNow(base, EAST, BRIEF).comparison;
     expect(blocked.ghost.refusedOrders).toEqual([{ order: 2, tick: 1200, problem: 'Occupied' }]);
     expect(blocked.ghost.recipe.orders).toHaveLength(2);
   });
@@ -118,12 +119,12 @@ describe('honesty about versions', () => {
   };
   it('claims reproduction only for the same rules, the same tuning and the same digest', () => {
     const base = recorded();
-    expect(runTrialNow(base, EAST, FACTS).comparison).toMatchObject({ compatible: true, reproduced: true, problems: [] });
-    const tuned = runTrialNow({ ...base, config: 'other-tuning' }, EAST, FACTS).comparison;
+    expect(runTrialNow(base, EAST, BRIEF).comparison).toMatchObject({ compatible: true, reproduced: true, problems: [] });
+    const tuned = runTrialNow({ ...base, config: 'other-tuning' }, EAST, BRIEF).comparison;
     expect(tuned).toMatchObject({ compatible: false, reproduced: null });
     expect(tuned.problems[0]).toMatch(/tuning other-tuning/);
-    expect(runTrialNow({ ...base, version: 1 }, EAST, FACTS).comparison.problems[0]).toMatch(/simulation version 1/);
-    const drifted = runTrialNow({ ...base, digest: 'ffffffffffff' }, EAST, FACTS).comparison;
+    expect(runTrialNow({ ...base, version: 1 }, EAST, BRIEF).comparison.problems[0]).toMatch(/simulation version 1/);
+    const drifted = runTrialNow({ ...base, digest: 'ffffffffffff' }, EAST, BRIEF).comparison;
     expect(drifted).toMatchObject({ compatible: true, reproduced: false });
     expect(drifted.problems[0]).toMatch(/different state/);
   });

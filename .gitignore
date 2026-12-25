@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.DS_Store
+*.local
+.claude/settings.local.json
+shots.local.ts
+fps.local.ts

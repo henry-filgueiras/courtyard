@@ -150,6 +150,8 @@ test('hiding the page pauses without a time debt', async ({ page }) => {
 
 test('essential controls are finger-sized and on screen', async ({ page }) => {
   const size = page.viewportSize()!;
+  // Fonts differ between devices, so the layout has to survive a wider one than it prefers.
+  await page.addStyleTag({ content: ":root { --type: Verdana, 'DejaVu Sans', sans-serif; }" });
   for (const state of ['plan', 'battle']) {
     if (state === 'battle') await press(page, 'play');
     for (const b of await page.locator('header button, .strip button, footer button, select').all()) {

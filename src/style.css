@@ -178,6 +178,9 @@ figcaption { font-size: 13px; margin-bottom: 4px; }
 .guide.locked { opacity: 0.6; }
 .hull { fill: #1d1408; stroke: var(--amber); stroke-width: 1.8; stroke-linejoin: round; }
 .core { fill: var(--amber); }
+.moat { fill: var(--ground); stroke: var(--ground); stroke-width: 7; stroke-linejoin: round; }
+.runner .hull { stroke: #fff0d6; }
+.runner .core { fill: #fff0d6; }
 .plate { fill: none; stroke: #ffd08f; stroke-width: 4.5; }
 .sector { fill: var(--amber); opacity: 0.16; }
 .caret { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -208,6 +211,11 @@ figcaption { font-size: 13px; margin-bottom: 4px; }
   footer { gap: 10px; }
 }
 @media (max-width: 940px) {
+  header { gap: 6px; }
+  .stats { gap: 9px; }
+  .stat { font-size: 13px; }
+  .stat strong { font-size: 16px; }
+  nav .button { padding: 0 7px; }
   footer { flex-wrap: wrap; row-gap: 6px; }
   .context { order: -1; flex: 1 0 100%; min-height: 44px; }
   .transport { margin-left: auto; }

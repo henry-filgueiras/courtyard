@@ -86,6 +86,7 @@ export function enemy(kind: EnemyKind, parent: Element): EnemyNode {
   }
   const body = el('g', {}, root);
   const hull = kind === 'carrier' ? 'M11 0L5.5 9.5H-5.5L-11 0L-5.5 -9.5H5.5Z' : 'M10 0L-7 7L-3 0L-7 -7Z';
+  el('path', { class: 'moat', d: hull }, body); // keeps overlapping bodies distinct
   el('path', { class: 'hull', d: hull }, body);
   const core = el('path', { class: 'core', d: hull }, body);
   return { root, body, core, plate, sector, caret };
